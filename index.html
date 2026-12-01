@@ -20,9 +20,8 @@
       <a href="#items">アイテム</a>
       <a href="#ranking">ランキング</a>
       <a href="#guide">読みもの</a>
-      <a href="#criteria">選定基準</a>
+      <a href="#/league" class="nav-league">オッズリーグ</a>
       <a href="#/community" class="nav-community">集まる</a>
-      <a href="#follow">フォロー</a>
     </nav>
     <span class="pr-chip">本サイトはPRを含みます</span>
   </div>
@@ -39,7 +38,7 @@
         <p class="lead">競馬・競艇・競輪・麻雀・ポーカー・ゲーム。勝負の時間を快適にする道具を、80点以上の基準で厳選して楽天ROOMで紹介しています。</p>
         <div class="hero-cta">
           <a class="btn btn-gold" href="#items">厳選アイテムを見る</a>
-          <a class="btn btn-ghost" href="#follow">楽天ROOMをフォロー</a>
+          <a class="btn btn-ghost" href="#/follow">楽天ROOMをフォロー</a>
         </div>
       </div>
       <aside class="racecard" aria-labelledby="rc-title">
@@ -67,6 +66,7 @@
   <section class="block wrap" id="items">
     <div class="sec-head">
       <div><div class="en">Selected Items</div><h2>厳選アイテム</h2></div>
+      <p>選定スコア80点以上の商品だけを掲載しています。<a class="sec-link" href="#/criteria">選定基準と採点の方法 →</a></p>
     </div>
     <div class="toolbar">
       <span id="count" aria-live="polite"></span>
@@ -94,6 +94,7 @@
       <p id="creator-ranking-note"></p>
     </div>
     <div id="creator-ranking"></div>
+    <p class="league-link"><a class="btn btn-outline" href="#/league">オッズリーグで月間の総合・伸び率・影響力ランキングを見る →</a></p>
   </section>
 
   <section class="block wrap" id="guide">
@@ -118,10 +119,27 @@
     </div>
   </section>
 
-  <section class="block wrap" id="criteria">
-    <div class="sec-head">
-      <div><div class="en">Selection Criteria</div><h2>商品の選定基準</h2></div>
+  </div>
+
+  <article class="post" id="article-view" hidden></article>
+
+  <div class="app" id="app-view" hidden></div>
+
+  <!-- オッズリーグ(#/league) -->
+  <div class="page" id="league-view" hidden></div>
+
+  <!-- 選定基準(#/criteria) -->
+  <div class="page" id="criteria-view" hidden>
+    <div class="app-head">
+      <div class="wrap">
+        <nav class="crumbs" aria-label="パンくず"><a href="#top">ホーム</a><span aria-hidden="true">/</span><span>商品の選定基準</span></nav>
+        <div class="en">Selection Criteria</div>
+        <h1>商品の選定基準</h1>
+        <p>掲載する商品を、どのように選び、採点しているかの説明です。</p>
+      </div>
     </div>
+
+  <section class="block wrap page-body" id="criteria">
     <div class="criteria">
       <div class="bars" id="bars"></div>
       <div class="criteria-text">
@@ -139,13 +157,21 @@
     <h3 class="rubric-title">項目ごとの計算方法</h3>
     <div class="rubric" id="rubric"></div>
   </section>
+    <div class="wrap page-actions"><a class="btn btn-gold" href="#items">厳選アイテムを見る</a><a class="btn btn-outline" href="#ranking">ランキングを見る</a></div>
   </div>
 
-  <article class="post" id="article-view" hidden></article>
+  <!-- フォロー(#/follow) -->
+  <div class="page" id="follow-view" hidden>
+    <div class="app-head">
+      <div class="wrap">
+        <nav class="crumbs" aria-label="パンくず"><a href="#top">ホーム</a><span aria-hidden="true">/</span><span>フォロー</span></nav>
+        <div class="en">Follow</div>
+        <h1>フォロー</h1>
+        <p>新着アイテムやおすすめは、楽天ROOMとSNSでお知らせしています。</p>
+      </div>
+    </div>
 
-  <div class="app" id="app-view" hidden></div>
-
-  <section class="follow" id="follow">
+  <section class="follow follow-page" id="follow">
     <div class="wrap">
       <div>
         <h2>新着アイテムはSNSで先にお知らせ</h2>
@@ -154,6 +180,8 @@
       <div class="sns" id="sns"></div>
     </div>
   </section>
+  </div>
+
 
   <section class="care" aria-labelledby="care-title">
     <div class="wrap">
@@ -176,6 +204,13 @@
       <b>BETTER GAMING</b>
       <span>Selected items for gamers ・ 遊びを、もっと快適に。</span>
     </div>
+    <nav class="foot-links" aria-label="サイト情報">
+      <a href="#/league">オッズリーグ</a>
+      <a href="#/criteria">選定基準</a>
+      <a href="#/follow">フォロー(楽天ROOM・SNS)</a>
+      <a href="#/community">集まる</a>
+      <a href="#/terms/creator">寄稿者規約</a>
+    </nav>
     <div>当サイトは楽天アフィリエイトに参加しており、紹介した商品の購入により収益を得ることがあります。掲載価格・評価は掲載時点のもので、変動する場合があります。</div>
   </div>
 </footer>

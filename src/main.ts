@@ -4,6 +4,7 @@ if (location.pathname === "/admin") location.replace("/admin/" + location.hash);
 import "./style.css";
 import { initCommunity, isAppRoute, renderApp } from "./community";
 import { creatorRankingHtml, creatorRankingNote } from "./creator-rank";
+import { renderLeague } from "./league";
 import { COLLECTIONS, GATE_COLORS } from "./data";
 import { fetchArticleBySlug, recordClick, type Attribution, type Placement } from "./db";
 import { icon } from "./icons";
@@ -143,9 +144,9 @@ function productCard(p: Product, thisArticle?: { slug: string; comment?: string 
           <summary>スコア内訳 <b>${p.score}</b>/${maxScore()}</summary>
           <ul>${site.criteria.map(c => {
             const v = p.scores[c.key];
-            return `<li><a href="#crit-${c.key}">${esc(c.label)}</a><span class="track"><span class="fill" style="width:${(v / c.max) * 100}%"></span></span><span class="n">${v}<small>/${c.max}</small></span><span class="why">${esc(p.reasons[c.key])}</span></li>`;
+            return `<li><a href="#/criteria/${c.key}">${esc(c.label)}</a><span class="track"><span class="fill" style="width:${(v / c.max) * 100}%"></span></span><span class="n">${v}<small>/${c.max}</small></span><span class="why">${esc(p.reasons[c.key])}</span></li>`;
           }).join("")}</ul>
-          <a class="rubric-link" href="#criteria">採点基準を見る →</a>
+          <a class="rubric-link" href="#/criteria">選定基準と採点の方法を見る →</a>
         </details>
         <div class="foot">
           <span class="price">${yen(p.price)}<small>税込・参考${p.checkedAt ? `<br>${shortDate(p.checkedAt)}時点` : ""}</small></span>
@@ -237,22 +238,56 @@ function renderArticleView(a: Article): void {
 /* ---------- router ----------
    #/article/<slug>[/<section>]  記事ページ(data.ts の記事、なければ DB の寄稿記事)
    #/community… #/terms/…        集まる(community.ts)
+   #/criteria[/<項目>]            選定基準(項目を指定するとその計算方法へ移動)
+   #/follow                      フォロー(楽天ROOM・SNS)
+   #/league[/YYYY-MM]            オッズリーグ(月ごとのランキング)
    それ以外                       トップ                                              */
 const SITE_TITLE = document.title;
-type View = "home" | "article" | "app";
+type View = "home" | "article" | "app" | "criteria" | "follow" | "league";
+const VIEW_IDS: Record<View, string> = {
+  home: "home", article: "article-view", app: "app-view", criteria: "criteria-view", follow: "follow-view", league: "league-view",
+};
+/** 以前のアンカー(トップ内のセクション)→ 独立したページ */
+const MOVED: Record<string, string> = { "#criteria": "#/criteria", "#follow": "#/follow" };
 let routeSeq = 0;
 
 function show(view: View): View {
-  const before: View = !$("article-view").hidden ? "article" : !$("app-view").hidden ? "app" : "home";
-  $("home").hidden = view !== "home";
-  $("article-view").hidden = view !== "article";
-  $("app-view").hidden = view !== "app";
+  const views = Object.keys(VIEW_IDS) as View[];
+  const before = views.find(v => !$(VIEW_IDS[v]).hidden) ?? "home";
+  for (const v of views) $(VIEW_IDS[v]).hidden = v !== view;
   return before;
 }
 
 async function route(): Promise<void> {
   const seq = ++routeSeq;
   const hash = location.hash;
+
+  if (MOVED[hash]) { location.replace(MOVED[hash]); return; }
+
+  // オッズリーグ(月ごとのランキング)
+  const lg = hash.match(/^#\/league(?:\/(\d{4}-\d{2}))?$/);
+  if (lg) {
+    show("league");
+    window.scrollTo(0, 0);
+    const title = await renderLeague($("league-view"), lg[1]);
+    if (seq === routeSeq) document.title = `${title} | ${SITE_TITLE}`;
+    return;
+  }
+
+  // 選定基準・フォロー(静的なページ)
+  const page = hash.match(/^#\/(criteria|follow)(?:\/([\w-]+))?$/);
+  if (page) {
+    const view = page[1] as "criteria" | "follow";
+    show(view);
+    document.title = `${view === "criteria" ? "商品の選定基準" : "フォロー"} | ${SITE_TITLE}`;
+    const target = page[2] ? document.getElementById(`crit-${page[2]}`) : null;
+    document.querySelectorAll(".rubric-item.is-target").forEach(el => el.classList.remove("is-target"));
+    if (target) {
+      target.classList.add("is-target");
+      target.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "center" });
+    } else window.scrollTo(0, 0);
+    return;
+  }
 
   if (isAppRoute(hash)) {
     const el = $("app-view");

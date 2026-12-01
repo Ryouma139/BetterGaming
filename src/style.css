@@ -378,6 +378,45 @@ section.block { padding-block: 64px 8px; }
 .adm-mini-list { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 6px; }
 .adm-mini-list li { display: grid; gap: 2px; }
 
+/* オッズリーグ */
+.nav-league { color: var(--gold-soft) !important; font-weight: 700; }
+.league-link { margin: 18px 0 0; }
+.league-head { background: radial-gradient(120% 160% at 85% 0%, #2a6047 0%, var(--green-800) 45%, var(--green-900) 100%); }
+.league-months { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.league-months a { font-size: 13px; font-weight: 700; text-decoration: none; padding: 6px 14px; border-radius: 99px; border: 1px solid var(--line); background: var(--surface); }
+.league-months a.active { background: var(--green-800); border-color: var(--green-800); color: var(--on-dark); }
+.league-status { margin: 0 0 8px; font-size: 13.5px; color: var(--muted); }
+.league-sec { padding-top: 32px; }
+.league-sec .sec-head { margin-bottom: 14px; }
+.league-sec h2 { font-size: clamp(20px, 2.6vw, 26px); }
+.league-table td { vertical-align: middle; }
+.league-rank { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 6px; font-family: var(--font-en); font-weight: 800; background: var(--surface-2); }
+/* 1〜3位は競馬の枠色(白・黒・赤)ではなく、金・銀・銅 */
+.league-rank.r1 { background: linear-gradient(180deg, #e8cc72, #c9a23a); color: var(--cta-fg); }
+.league-rank.r2 { background: #c9d0d4; color: #1a231d; }
+.league-rank.r3 { background: #c9935f; color: #1a1608; }
+.league-odds { font-family: var(--font-en); font-weight: 700; font-size: 17px; color: var(--gold); }
+.league-odds small { font-family: var(--font-body); font-size: 11px; color: var(--muted); margin-left: 1px; }
+.league-growth { color: #2f9e44; }
+.league-pts { font-family: var(--font-en); font-size: 17px; color: var(--gold); }
+.mv { font-size: 12px; font-weight: 800; white-space: nowrap; }
+.mv-up { color: #2f9e44; }
+.mv-down { color: var(--pr); }
+.mv-same { color: var(--muted); }
+.mv-new { color: var(--cta-fg); background: var(--gold); padding: 1px 6px; border-radius: 4px; font-size: 10.5px; letter-spacing: .08em; }
+.league-note { margin-top: 28px; }
+
+/* 独立ページ(選定基準・フォロー) */
+.page-body { padding-top: 40px; }
+.page-actions { display: flex; flex-wrap: wrap; gap: 10px; padding-block: 32px 8px; }
+.rubric-item.is-target { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold); }
+.follow.follow-page { margin-top: 0; }
+.sec-link { font-weight: 700; white-space: nowrap; margin-left: 4px; }
+.sec-link:hover { color: var(--gold); }
+.foot-links { display: flex; flex-wrap: wrap; gap: 6px 20px; }
+.foot-links a { color: var(--on-dark-muted); text-decoration: none; }
+.foot-links a:hover { color: var(--gold-soft); text-decoration: underline; }
+
 /* criteria */
 .criteria { display: grid; grid-template-columns: 1.1fr 1fr; gap: 28px; align-items: start; }
 .bars { display: grid; gap: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; }
