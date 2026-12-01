@@ -9,7 +9,7 @@ import { ARTICLES, CRITERIA, PASS_SCORE, SNS } from "./data";
 import { PRODUCTS as STATIC_PRODUCTS } from "./scoring";
 import {
   COLLECTION_KEYS, CRITERION_KEYS, GENRES,
-  type Article, type CollectionKey, type Criterion, type CriterionKey, type Product,
+  type Article, type CollectionKey, type CreatorRank, type Criterion, type CriterionKey, type Product,
   type ScoreBreakdown, type ScoreReasons, type SnsLink,
 } from "./types";
 
@@ -21,6 +21,8 @@ export interface SiteData {
   criteria: readonly Criterion[];
   passScore: number;
   sns: SnsLink[];
+  /** 寄稿者の影響力ランキング(直近 CREATOR_RANK_DAYS 日) */
+  creatorRanking: CreatorRank[];
   /** ランキングの根拠 */
   rankingBasis: "clicks" | "manual";
   /** どこから読んだか */
@@ -28,6 +30,8 @@ export interface SiteData {
 }
 
 const RANK_SIZE = 5;
+/** 寄稿者の影響力ランキングの集計期間(日) */
+export const CREATOR_RANK_DAYS = 30;
 
 function staticSite(): SiteData {
   return {
@@ -37,6 +41,7 @@ function staticSite(): SiteData {
     criteria: CRITERIA,
     passScore: PASS_SCORE,
     sns: SNS,
+    creatorRanking: [],
     rankingBasis: "manual",
     source: "static",
   };
@@ -95,7 +100,7 @@ function toProduct(r: ProductRow): Product | null {
 export async function loadSite(): Promise<void> {
   if (!db) return;
   try {
-    const [prods, arts, genres, crit, levels, settings, ranking] = await Promise.all([
+    const [prods, arts, genres, crit, levels, settings, ranking, creators, endorse] = await Promise.all([
       db.from("published_products")
         .select("id, code, name, collection_key, description, image_url, affiliate_url, genres, total_score, scores, reasons, price, review_average, review_count, price_checked_at")
         .order("total_score", { ascending: false }),
@@ -106,13 +111,34 @@ export async function loadSite(): Promise<void> {
       db.from("criterion_levels").select("criterion_key, min_points, max_points, text").order("max_points", { ascending: false }),
       db.from("site_settings").select("key, value").in("key", ["pass_score", "sns", "manual_ranking"]),
       db.rpc("public_ranking", { top_n: RANK_SIZE }),
+      // 公開中の寄稿記事による推薦(スコアには影響しない。表示だけ)
+      db.rpc("public_creator_ranking", { top_n: RANK_SIZE, p_days: CREATOR_RANK_DAYS }),
+      db.from("product_endorsements").select("product_code, article_slug, article_title, author_name, comment, endorsed_at, published_at").order("published_at", { ascending: false }),
     ]);
     const failed = [prods, arts, genres, crit, levels, settings, ranking].find(r => r.error);
+    // 推薦が読めなくても(ビュー未反映など)サイトは表示する
+    if (endorse.error) console.warn("[site] 推薦を読み込めませんでした:", endorse.error.message);
+    if (creators.error) console.warn("[site] 寄稿者ランキングを読み込めませんでした:", creators.error.message);
+    type CreatorRow = { rank: number; display_name: string; points: number | string; direct_clicks: number | string; assisted_clicks: number | string; articles: number; boosted: { code: string; name: string; points: number | string; share: number | string }[] | null };
+    const creatorRanking: CreatorRank[] = ((creators.data ?? []) as CreatorRow[]).map(r => ({
+      rank: r.rank, name: r.display_name, points: Number(r.points), direct: Number(r.direct_clicks), assisted: Number(r.assisted_clicks), articles: r.articles,
+      boosted: (r.boosted ?? []).map(b => ({ code: b.code, name: b.name, points: Number(b.points), share: Number(b.share) })),
+    }));
     if (failed?.error) throw new Error(failed.error.message);
 
     const productRows = (prods.data ?? []) as ProductRow[];
     const products = productRows.map(toProduct).filter((p): p is Product => p != null);
     const codeById = new Map(productRows.map(r => [r.id, r.code]));
+
+    type EndorseRow = { product_code: string; article_slug: string; article_title: string; author_name: string; comment: string; endorsed_at: string; published_at: string | null };
+    for (const e of (endorse.data ?? []) as EndorseRow[]) {
+      const p = products.find(x => x.id === e.product_code);
+      if (!p) continue;
+      (p.endorsements ??= []).push({
+        articleSlug: e.article_slug, articleTitle: e.article_title, author: e.author_name,
+        comment: e.comment ?? "", date: (e.published_at ?? e.endorsed_at).slice(0, 10),
+      });
+    }
 
     // 選定基準(採点の目安つき)
     const levelRows = (levels.data ?? []) as { criterion_key: string; min_points: number; max_points: number; text: string }[];
@@ -148,6 +174,7 @@ export async function loadSite(): Promise<void> {
       criteria: criteria.length ? criteria : CRITERIA,
       passScore: Number(setting.get("pass_score") ?? PASS_SCORE),
       sns: Array.isArray(setting.get("sns")) ? (setting.get("sns") as SnsLink[]) : SNS,
+      creatorRanking,
       rankingBasis,
       source: "db",
     } satisfies SiteData);

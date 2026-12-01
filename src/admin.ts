@@ -4,6 +4,8 @@
      #/articles/new                  運営の記事を新しく書く
      #/articles/<id>                 記事の編集・削除・承認・差し戻し
      #/products                      商品の一覧(候補・80点未満も含む全商品)と、採用・不採用・公開の切り替え
+     #/products/<code>               商品の詳細: 推薦している記事・どの記事から何回クリックされたか・推薦の履歴
+     #/creators                      寄稿者ごとの記事数・推した商品・クリック・分配額
    - 管理者でログインしたときだけ使える。管理者でないアカウントはその場でログアウトさせる
    - 実際の権限は DB の RLS(admin_all ポリシー = is_admin())で守られている。
      画面の判定は案内のためで、画面を通さずに DB を操作されても管理者以外は何もできない
@@ -12,7 +14,7 @@ import "./style.css";
 import { ARTICLE_SELECT, STATUS_LABEL, db, toArticle, type ArticleStatus, type DbArticle } from "./db";
 import {
   MAX_PRODUCTS, bindProductLimit, bindSections, kindOptions, newSlug, productPickerHtml,
-  readSections, replaceArticleProducts, sectionsHtml, type PickProduct,
+  readPicks, readSections, replaceArticleProducts, sectionsHtml, type PickProduct,
 } from "./editor";
 import { mountOtpLogin } from "./login";
 import { errorMessage, notice, statusBadge } from "./ui";
@@ -93,7 +95,8 @@ async function route(): Promise<void> {
 
   document.querySelectorAll<HTMLAnchorElement>("[data-nav]").forEach(a => {
     const nav = a.dataset.nav;
-    const active = path === "/products" ? nav === "products"
+    const active = path!.startsWith("/products") ? nav === "products"
+      : path!.startsWith("/creators") ? nav === "creators"
       : path === "/articles/new" ? nav === "new"
       : path === "/articles" ? (params.get("status") === "pending_review" ? nav === "review" : nav === "articles")
       : false;
@@ -102,6 +105,9 @@ async function route(): Promise<void> {
 
   if (path === "/articles") return renderList(params, seq);
   if (path === "/products") return renderProducts(params, seq);
+  const pm = path!.match(/^\/products\/([\w-]+)$/);
+  if (pm) return renderProductDetail(decodeURIComponent(pm[1]!), seq);
+  if (path === "/creators") return renderCreators(seq);
   if (path === "/articles/new") return renderEditor(null, seq);
   const m = path!.match(/^\/articles\/([0-9a-f-]{36})$/);
   if (m) return renderEditor(m[1]!, seq);
@@ -134,7 +140,7 @@ async function renderList(params: URLSearchParams, seq: number): Promise<void> {
   $("adm-main").innerHTML = page("記事", `<div class="empty">読み込み中…</div>`);
 
   const { data, error } = await db!.from("articles")
-    .select("id, slug, title, kind, status, updated_at, published_at, author_id, profiles(display_name)")
+    .select("id, slug, title, kind, status, updated_at, published_at, author_id, profiles!articles_author_id_fkey(display_name)")
     .order("updated_at", { ascending: false });
   if (seq !== routeSeq) return;
   if (error) { $("adm-main").innerHTML = page("記事", notice(esc(error.message), "warn")); return; }
@@ -245,7 +251,8 @@ async function renderEditor(id: string | null, seq: number): Promise<void> {
   const a = row ? toArticle(row) : null;
   const products: PickProduct[] = ((prods.data ?? []) as { code: string; name: string; total_score: number }[])
     .map(p => ({ code: p.code, name: p.name, score: p.total_score }));
-  const chosen = new Set(a?.related ?? []);
+  // 選択済みの商品 → 推しコメント
+  const chosen = new Map((a?.related ?? []).map(code => [code, a?.relatedComments?.[code] ?? ""]));
   const isCommunity = row?.author_id != null;
   const status: ArticleStatus = row?.status ?? "draft";
 
@@ -301,7 +308,8 @@ async function renderEditor(id: string | null, seq: number): Promise<void> {
     const fd = new FormData(form);
     const text = (k: string) => String(fd.get(k) ?? "").trim();
     const sections = readSections(form);
-    const codes = fd.getAll("products").map(String);
+    const picks = readPicks(form);
+    const codes = picks.map(p => p.code);
     const nextStatus = text("status") as ArticleStatus;
 
     const errors: string[] = [];
@@ -337,7 +345,7 @@ async function renderEditor(id: string | null, seq: number): Promise<void> {
         throw saved.error;
       }
       const articleId = (saved.data as { id: string }).id;
-      await replaceArticleProducts(articleId, codes);
+      await replaceArticleProducts(articleId, picks);
       if (!id) location.hash = `#/articles/${articleId}`;
       else {
         await route(); // 保存後の内容で描き直す
@@ -452,7 +460,7 @@ async function renderProducts(params: URLSearchParams, seq: number): Promise<voi
         return `<tr>
         <td class="adm-thumb">${productThumb(p)}</td>
         <td>
-          <b>${esc(p.name)}</b>
+          <a class="adm-title" href="#/products/${encodeURIComponent(p.code)}">${esc(p.name)}</a>
           <div class="fine">${esc(p.code)} ・ ${esc(collLabel(p.collection_key))} ・ ${p.genres.map(esc).join("・")}</div>
           <details class="breakdown adm-breakdown"><summary>スコア内訳と根拠</summary>
             <ul>${CRITERIA.map(c => {
@@ -507,6 +515,228 @@ async function renderProducts(params: URLSearchParams, seq: number): Promise<voi
       document.getElementById("list-msg")!.innerHTML = notice(esc(errorMessage(err)), "warn");
     }
   });
+}
+
+/* ---------- 商品の詳細: 推薦・影響した記事・推薦の履歴 ---------- */
+const ACTION_LABEL: Record<string, string> = { added: "推薦を追加", removed: "推薦を取り下げ", comment_changed: "推しコメントを変更" };
+const ym = (d: string) => `${d.slice(0, 4)}年${Number(d.slice(5, 7))}月`;
+
+interface EndorseRow {
+  comment: string;
+  created_at: string;
+  articles: { id: string; slug: string; title: string; status: ArticleStatus; author_id: string | null; profiles: { display_name: string } | null } | null;
+}
+interface InfluenceRow {
+  month: string;
+  article_id: string;
+  article_title: string | null;
+  article_slug: string | null;
+  author_name: string | null;
+  direct_clicks: number;
+  assisted_clicks: number;
+  self_clicks: number;
+}
+interface EventRow {
+  id: number;
+  article_id: string | null;
+  article_title: string;
+  author_id: string | null;
+  action: string;
+  comment: string | null;
+  actor_id: string | null;
+  at: string;
+}
+
+async function changeProductStatus(id: string, name: string, to: ArticleStatus): Promise<boolean> {
+  if ((to === "rejected" || to === "archived") && !confirm(`「${name}」を「${PRODUCT_LABEL[to]}」にします。サイトには表示されなくなります。よろしいですか?`)) return false;
+  const update: Record<string, unknown> = { status: to };
+  if (to === "published") {
+    const { data: cur } = await db!.from("products").select("published_at").eq("id", id).single();
+    if (!(cur as { published_at: string | null } | null)?.published_at) update.published_at = new Date().toISOString();
+  }
+  const { error } = await db!.from("products").update(update).eq("id", id);
+  if (error) throw error;
+  return true;
+}
+
+async function renderProductDetail(code: string, seq: number): Promise<void> {
+  $("adm-main").innerHTML = page("商品の詳細", `<div class="empty">読み込み中…</div>`);
+  const { data: pd, error } = await db!.from("admin_products").select("*").eq("code", code).maybeSingle();
+  if (seq !== routeSeq) return;
+  const p = pd as ProductRow | null;
+  if (error || !p) { $("adm-main").innerHTML = page("商品の詳細", notice(esc(error?.message ?? "商品が見つかりませんでした。"), "warn")); return; }
+
+  const [endorse, influence, events] = await Promise.all([
+    db!.from("article_products").select("comment, created_at, articles(id, slug, title, status, author_id, profiles!articles_author_id_fkey(display_name))").eq("product_id", p.id),
+    db!.from("product_article_influence").select("*").eq("product_id", p.id).order("month", { ascending: false }),
+    db!.from("endorsement_events").select("*").eq("product_id", p.id).order("at", { ascending: false }).limit(200),
+  ]);
+  if (seq !== routeSeq) return;
+
+  const endorsements = ((endorse.data ?? []) as unknown as EndorseRow[]).filter(e => e.articles)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const inf = (influence.data ?? []) as InfluenceRow[];
+  const evs = (events.data ?? []) as EventRow[];
+  // 記事が削除されたあとの履歴にもタイトルを出すため、同じ記事の過去の記録からタイトルを拾う
+  const titleOf = new Map<string, string>();
+  for (const e of [...evs].reverse()) if (e.article_id && !e.article_title.startsWith("(削除")) titleOf.set(e.article_id, e.article_title);
+
+  // 記事ごとの合計(どの記事が効いたか)
+  const byArticle = new Map<string, { title: string; slug: string | null; author: string | null; direct: number; assisted: number; self: number }>();
+  for (const r of inf) {
+    const cur = byArticle.get(r.article_id) ?? { title: r.article_title ?? titleOf.get(r.article_id) ?? "(削除された記事)", slug: r.article_slug, author: r.author_name, direct: 0, assisted: 0, self: 0 };
+    cur.direct += r.direct_clicks; cur.assisted += r.assisted_clicks; cur.self += r.self_clicks;
+    byArticle.set(r.article_id, cur);
+  }
+  const ranked = [...byArticle.entries()].sort((a, b) => (b[1].direct + b[1].assisted * 0.5) - (a[1].direct + a[1].assisted * 0.5));
+  const actor = (e: EventRow) => !e.actor_id ? "システム" : e.actor_id === e.author_id ? "寄稿者本人" : "管理者";
+  const rating = Number(p.review_average ?? 0);
+
+  $("adm-main").innerHTML = page(p.name, `
+    <p class="fine"><a href="#/products">← 商品の一覧</a></p>
+    <div class="adm-pd-head">
+      <div class="adm-thumb adm-thumb-lg">${productThumb(p)}</div>
+      <div>
+        <div>${productBadge(p.status)} <b class="adm-score${p.meets_pass ? "" : " ng"}">${p.total_score ?? "—"}点</b>${p.meets_pass ? "" : ` <span class="fine danger-text">掲載ライン未満</span>`}</div>
+        <div class="fine">${esc(p.code)} ・ ${esc(collLabel(p.collection_key))} ・ ${p.genres.map(esc).join("・")}</div>
+        <div class="fine">${p.price != null ? yen(Number(p.price)) : "—"} ・ ★${rating.toFixed(1)}(${Number(p.review_count ?? 0).toLocaleString("ja-JP")}件)${p.price_checked_at ? ` ・ ${formatDate(p.price_checked_at)}時点` : ""} ・ <a href="${esc(p.affiliate_url)}" target="_blank" rel="noopener sponsored">楽天の商品ページ</a></div>
+        <div class="row-actions adm-pactions">${(PRODUCT_ACTIONS[p.status] ?? []).map(([to, label]) =>
+          `<button class="btn-link${to === "rejected" || to === "archived" ? " danger" : ""}" data-pstatus="${to}"${to === "published" && !p.meets_pass ? ` disabled title="掲載ライン未満のため公開できません"` : ""}>${label}</button>`).join("")}</div>
+      </div>
+    </div>
+    <div id="pd-msg" role="status"></div>
+
+    <section class="app-sec">
+      <h2 class="app-h2">推薦している記事(${endorsements.length})</h2>
+      ${endorsements.length ? `<div class="table-wrap"><table class="table adm-table">
+        <thead><tr><th>記事</th><th>書いた人</th><th>記事の状態</th><th>推しコメント</th><th>推薦した日</th></tr></thead>
+        <tbody>${endorsements.map(e => `<tr>
+          <td><a class="adm-title" href="#/articles/${esc(e.articles!.id)}">${esc(e.articles!.title)}</a></td>
+          <td>${e.articles!.author_id ? esc(e.articles!.profiles?.display_name ?? "") : "運営"}</td>
+          <td>${statusBadge(e.articles!.status)}</td>
+          <td>${e.comment ? `「${esc(e.comment)}」` : `<span class="fine">なし</span>`}</td>
+          <td>${formatDate(e.created_at)}</td></tr>`).join("")}</tbody></table></div>`
+      : `<div class="empty">この商品を紹介している記事はまだありません。</div>`}
+      <p class="fine">サイトの商品カードには、公開中の寄稿記事による推薦だけが表示されます(スコアには影響しません)。</p>
+    </section>
+
+    <section class="app-sec">
+      <h2 class="app-h2">どの記事が効いたか(記事経由のクリック)</h2>
+      ${ranked.length ? `<div class="table-wrap"><table class="table adm-table">
+        <thead><tr><th>記事</th><th>書いた人</th><th class="num">直接</th><th class="num">間接</th><th class="num">ポイント</th><th class="num">本人クリック(対象外)</th></tr></thead>
+        <tbody>${ranked.map(([id, r]) => `<tr>
+          <td><a class="adm-title" href="#/articles/${esc(id)}">${esc(r.title)}</a></td>
+          <td>${r.author ? esc(r.author) : "運営"}</td>
+          <td class="num">${r.direct}</td><td class="num">${r.assisted}</td>
+          <td class="num"><b>${(r.direct + r.assisted * 0.5).toFixed(1)}</b></td>
+          <td class="num fine">${r.self}</td></tr>`).join("")}</tbody></table></div>
+        <details class="adm-monthly"><summary>月ごとの内訳</summary>
+          <div class="table-wrap"><table class="table adm-table">
+            <thead><tr><th>月</th><th>記事</th><th class="num">直接</th><th class="num">間接</th></tr></thead>
+            <tbody>${inf.map(r => `<tr><td>${ym(r.month)}</td><td>${esc(r.article_title ?? titleOf.get(r.article_id) ?? "(削除された記事)")}</td><td class="num">${r.direct_clicks}</td><td class="num">${r.assisted_clicks}</td></tr>`).join("")}</tbody>
+          </table></div>
+        </details>`
+      : `<div class="empty">記事経由のクリックはまだありません。</div>`}
+      <p class="fine">直接 = 記事の中の「楽天で見る」 / 間接 = 記事を読んでから30分以内に別のページで押されたもの(0.5ポイント)。</p>
+    </section>
+
+    <section class="app-sec">
+      <h2 class="app-h2">推薦の履歴</h2>
+      ${evs.length ? `<ol class="adm-timeline">${evs.map(e => `<li>
+        <time>${formatDate(e.at)} ${e.at.slice(11, 16)}</time>
+        <span class="tl-action tl-${esc(e.action)}">${ACTION_LABEL[e.action] ?? esc(e.action)}</span>
+        <span>${e.article_id ? `<a href="#/articles/${esc(e.article_id)}">${esc(titleOf.get(e.article_id) ?? e.article_title)}</a>` : esc(e.article_title)}</span>
+        ${e.comment ? `<span class="fine">「${esc(e.comment)}」</span>` : ""}
+        <span class="fine">操作: ${actor(e)}</span>
+      </li>`).join("")}</ol>`
+      : `<div class="empty">履歴はまだありません。</div>`}
+    </section>
+
+    <section class="app-sec">
+      <h2 class="app-h2">スコアの内訳</h2>
+      <div class="breakdown adm-breakdown"><ul>${CRITERIA.map(c => {
+        const v = Number(p.scores?.[c.key] ?? 0);
+        return `<li><span>${esc(c.label)}</span><span class="track"><span class="fill" style="width:${(v / c.max) * 100}%"></span></span><span class="n">${v}<small>/${c.max}</small></span><span class="why">${esc(p.reasons?.[c.key] ?? "")}</span></li>`;
+      }).join("")}</ul></div>
+    </section>`);
+
+  $("adm-main").querySelector(".adm-pd-head")!.addEventListener("click", async e => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-pstatus]");
+    if (!b || b.disabled) return;
+    const to = b.dataset.pstatus as ArticleStatus;
+    try {
+      if (!(await changeProductStatus(p.id, p.name, to))) return;
+      await route();
+      document.getElementById("pd-msg")!.innerHTML = notice(`「${PRODUCT_LABEL[to]}」にしました。`, "ok");
+    } catch (err) {
+      document.getElementById("pd-msg")!.innerHTML = notice(esc(errorMessage(err)), "warn");
+    }
+  });
+}
+
+/* ---------- 寄稿者: 影響力 ---------- */
+interface CreatorRow {
+  user_id: string;
+  display_name: string;
+  created_at: string;
+  published_articles: number;
+  total_articles: number;
+  endorsed_products: number;
+  direct_clicks: number;
+  assisted_clicks: number;
+  clicks_30d: number;
+  total_points: number | string;
+  total_amount_yen: number;
+}
+
+async function renderCreators(seq: number): Promise<void> {
+  $("adm-main").innerHTML = page("寄稿者", `<div class="empty">読み込み中…</div>`);
+  const [stats, picks, earnings] = await Promise.all([
+    db!.from("creator_stats").select("*"),
+    db!.from("article_products").select("comment, created_at, products(code, name), articles!inner(title, status, author_id)").not("articles.author_id", "is", null),
+    db!.from("author_monthly_earnings").select("month, author_id, direct_clicks, assisted_clicks, points, amount_yen").order("month", { ascending: false }),
+  ]);
+  if (seq !== routeSeq) return;
+  if (stats.error) { $("adm-main").innerHTML = page("寄稿者", notice(esc(stats.error.message), "warn")); return; }
+
+  const rows = ((stats.data ?? []) as CreatorRow[]).sort((a, b) => Number(b.total_points) - Number(a.total_points) || b.published_articles - a.published_articles);
+  type PickRow = { comment: string; created_at: string; products: { code: string; name: string } | null; articles: { title: string; status: ArticleStatus; author_id: string } };
+  const picksBy = new Map<string, PickRow[]>();
+  for (const r of (picks.data ?? []) as unknown as PickRow[]) {
+    const list = picksBy.get(r.articles.author_id) ?? [];
+    list.push(r);
+    picksBy.set(r.articles.author_id, list);
+  }
+  type EarnRow = { month: string; author_id: string; direct_clicks: number; assisted_clicks: number; points: number | string; amount_yen: number | null };
+  const earnBy = new Map<string, EarnRow[]>();
+  for (const r of (earnings.data ?? []) as EarnRow[]) earnBy.set(r.author_id, [...(earnBy.get(r.author_id) ?? []), r]);
+
+  $("adm-main").innerHTML = page("寄稿者", `
+    <p class="fine adm-summary">寄稿者 ${rows.length}人。ポイント = 直接クリック × 1 + 間接クリック × 0.5(本人のクリックは除く)。</p>
+    ${rows.length ? `<div class="table-wrap"><table class="table adm-table">
+      <thead><tr><th>寄稿者</th><th class="num">記事(公開/全)</th><th class="num">推した商品</th><th class="num">直接</th><th class="num">間接</th><th class="num">30日</th><th class="num">ポイント</th><th class="num">分配額(確定分)</th></tr></thead>
+      <tbody>${rows.map(c => {
+        const ps = picksBy.get(c.user_id) ?? [];
+        const es = earnBy.get(c.user_id) ?? [];
+        return `<tr>
+        <td><b>${esc(c.display_name)}</b><div class="fine">登録 ${formatDate(c.created_at)}</div>
+          <details class="adm-creator"><summary>推している商品・月別</summary>
+            ${ps.length ? `<ul class="adm-mini-list">${ps.map(x => `<li>
+              ${x.products ? `<a href="#/products/${encodeURIComponent(x.products.code)}">${esc(x.products.name)}</a>` : "(削除された商品)"}
+              <span class="fine">${esc(x.articles.title)} ・ ${statusBadge(x.articles.status)}${x.comment ? ` ・「${esc(x.comment)}」` : ""}</span></li>`).join("")}</ul>`
+            : `<p class="fine">推している商品はありません。</p>`}
+            ${es.length ? `<table class="table adm-table"><thead><tr><th>月</th><th class="num">直接</th><th class="num">間接</th><th class="num">ポイント</th><th class="num">分配額</th></tr></thead>
+              <tbody>${es.map(e => `<tr><td>${ym(e.month)}</td><td class="num">${e.direct_clicks}</td><td class="num">${e.assisted_clicks}</td><td class="num">${Number(e.points).toFixed(1)}</td><td class="num">${e.amount_yen == null ? `<span class="fine">確定待ち</span>` : `¥${e.amount_yen.toLocaleString("ja-JP")}`}</td></tr>`).join("")}</tbody></table>` : ""}
+          </details></td>
+        <td class="num">${c.published_articles} / ${c.total_articles}</td>
+        <td class="num">${c.endorsed_products}</td>
+        <td class="num">${c.direct_clicks}</td>
+        <td class="num">${c.assisted_clicks}</td>
+        <td class="num">${c.clicks_30d}</td>
+        <td class="num"><b>${Number(c.total_points).toFixed(1)}</b></td>
+        <td class="num">¥${c.total_amount_yen.toLocaleString("ja-JP")}</td></tr>`;
+      }).join("")}</tbody></table></div>`
+    : `<div class="empty">まだ寄稿者がいません。</div>`}`);
 }
 
 /* ---------- 起動 ---------- */

@@ -46,12 +46,13 @@ export interface DbArticle {
   review_note: string | null;
   author_id: string | null;
   profiles: { display_name: string } | null;
-  article_products: { position: number; products: { code: string } | null }[];
+  article_products: { position: number; comment?: string; products: { code: string } | null }[];
 }
 
+/** profiles は「記事の寄稿者」の外部キーで結ぶ(集計ビューも記事と寄稿者を結ぶので、名前で指定しないと曖昧になる) */
 export const ARTICLE_SELECT =
   "id, slug, kind, title, summary, lead, sections, jump_collection_key, status, published_at, updated_at, review_note, author_id, " +
-  "profiles(display_name), article_products(position, products(code))";
+  "profiles!articles_author_id_fkey(display_name), article_products(position, comment, products(code))";
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const strList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim() !== "") : []);
@@ -85,6 +86,7 @@ export function toArticle(r: DbArticle): Article {
       .sort((a, b) => a.position - b.position)
       .map(x => x.products?.code)
       .filter((c): c is string => !!c),
+    relatedComments: Object.fromEntries(r.article_products.filter(x => x.products?.code && x.comment).map(x => [x.products!.code, x.comment!])),
     ...(jump ? { jump: jump as CollectionKey } : {}),
     ...(r.profiles ? { author: r.profiles.display_name } : {}),
     status: r.status,

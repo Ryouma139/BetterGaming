@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "check:scores": "tsx scripts/check-scores.ts",
     "db:seed": "tsx scripts/generate-seed.ts",
-    "db:migrate": "tsx scripts/db-migrate.ts"
+    "db:migrate": "tsx scripts/db-migrate.ts",
+    "db:sync": "tsx scripts/db-sync.ts"
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",

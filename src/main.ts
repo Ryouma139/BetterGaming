@@ -3,6 +3,7 @@ if (location.pathname === "/admin") location.replace("/admin/" + location.hash);
 
 import "./style.css";
 import { initCommunity, isAppRoute, renderApp } from "./community";
+import { creatorRankingHtml, creatorRankingNote } from "./creator-rank";
 import { COLLECTIONS, GATE_COLORS } from "./data";
 import { fetchArticleBySlug, recordClick, type Attribution, type Placement } from "./db";
 import { icon } from "./icons";
@@ -89,7 +90,7 @@ function renderGrid(): void {
   $("count").textContent = (parts.length ? parts.join(" × ") + " : " : "") + list.length + "件";
 
   $("grid").innerHTML = list.length
-    ? list.map(productCard).join("")
+    ? list.map(p => productCard(p)).join("")
     : `<div class="empty">この組み合わせのアイテムはまだありません。ジャンルかコレクションを変えてみてください。</div>`;
 }
 
@@ -109,7 +110,22 @@ function onImageError(e: Event): void {
   img.outerHTML = icon(img.dataset.coll as CollectionKey);
 }
 
-function productCard(p: Product): string {
+/** 寄稿者による推薦(スコアとは別。表示だけ)。thisArticle を渡すと、その記事での推しコメントを先頭に出す */
+function endorsementBlock(p: Product, thisArticle?: { slug: string; comment?: string }): string {
+  const list = p.endorsements ?? [];
+  const own = thisArticle?.comment ? `<p class="own-pick">この記事の推しコメント:「${esc(thisArticle.comment)}」</p>` : "";
+  if (!list.length) return own;
+  const people = [...new Set(list.map(e => e.author))];
+  const quote = list.find(e => e.comment && e.articleSlug !== thisArticle?.slug);
+  return `${own}
+    <details class="endorse">
+      <summary><span class="endorse-star">★</span> ${people.length}人が推薦<span class="endorse-names">${esc(people.slice(0, 2).join("・"))}${people.length > 2 ? " ほか" : ""}</span></summary>
+      ${quote ? `<p class="endorse-quote">「${esc(quote.comment)}」<span>— ${esc(quote.author)}</span></p>` : ""}
+      <ul>${list.map(e => `<li><a href="#/article/${esc(e.articleSlug)}">${esc(e.articleTitle)}</a><span class="fine">${esc(e.author)} ・ ${formatDate(e.date)}</span>${e.comment ? `<span class="endorse-c">「${esc(e.comment)}」</span>` : ""}</li>`).join("")}</ul>
+    </details>`;
+}
+
+function productCard(p: Product, thisArticle?: { slug: string; comment?: string }): string {
   return `
     <article class="card">
       <div class="thumb${isImageUrl(p.image) ? " has-img" : ""}">
@@ -122,6 +138,7 @@ function productCard(p: Product): string {
         <h3>${esc(p.name)}</h3>
         <p>${esc(p.desc)}</p>
         <div class="stars">${stars(p.rating)} <span>${p.rating.toFixed(1)}(${p.reviews.toLocaleString("ja-JP")}件)</span></div>
+        ${endorsementBlock(p, thisArticle)}
         <details class="breakdown">
           <summary>スコア内訳 <b>${p.score}</b>/${maxScore()}</summary>
           <ul>${site.criteria.map(c => {
@@ -158,6 +175,11 @@ const readMinutes = (a: Article): number => {
   const chars = [a.lead, ...a.sections.flatMap(s => [s.heading, ...s.body, ...(s.points ?? []), s.tip ?? ""])].join("").length;
   return Math.max(1, Math.round(chars / 500));
 };
+
+function renderCreatorRanking(): void {
+  $("creator-ranking").innerHTML = creatorRankingHtml();
+  $("creator-ranking-note").textContent = creatorRankingNote();
+}
 
 /** トップの「読みもの」に並べる数(運営・寄稿を合わせて新しい順) */
 const GUIDE_LIMIT = 8;
@@ -204,7 +226,7 @@ function renderArticleView(a: Article): void {
         <div><div class="en">Items in this article</div><h2>この記事で紹介したアイテム</h2></div>
         ${a.jump ? `<a class="btn btn-outline" href="#items" data-jump="${a.jump}">${esc(collOf(a.jump).jp)}をすべて見る →</a>` : ""}
       </div>
-      <div class="grid">${related.map(productCard).join("")}</div>
+      <div class="grid">${related.map(p => productCard(p, { slug: a.slug, comment: a.relatedComments?.[p.id] })).join("")}</div>
     </section>` : ""}
     <section class="wrap post-more">
       <div class="sec-head"><div><div class="en">More Guides</div><h2>ほかの読みもの</h2></div></div>
@@ -386,6 +408,7 @@ function renderAll(): void {
   renderCollections();
   renderGrid();
   renderRanking();
+  renderCreatorRanking();
   renderArticles();
   renderBars();
   renderSns();

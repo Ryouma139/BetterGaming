@@ -55,36 +55,84 @@ export function readSections(root: HTMLElement): ArticleSection[] {
   });
 }
 
-export const productPickerHtml = (products: PickProduct[], chosen: Set<string>, legend: string): string => `
+/** 記事で選んだ商品と推しコメント */
+export interface Pick {
+  code: string;
+  comment: string;
+}
+
+export const COMMENT_MAX = 100;
+
+/** 紹介商品の選択欄。選んだ商品には推しコメント(任意)を書ける */
+export const productPickerHtml = (products: PickProduct[], chosen: Map<string, string>, legend: string): string => `
   <fieldset class="picker">
     <legend>${esc(legend)}</legend>
-    ${products.map(p => `<label class="pick"><input type="checkbox" name="products" value="${esc(p.code)}"${chosen.has(p.code) ? " checked" : ""}>
-      <span>${esc(p.name)}</span><small>${p.score}点</small></label>`).join("") || `<p class="fine">掲載中の商品がありません。</p>`}
+    ${products.map(p => {
+      const on = chosen.has(p.code);
+      return `<div class="pick-row">
+        <label class="pick"><input type="checkbox" name="products" value="${esc(p.code)}"${on ? " checked" : ""}>
+          <span>${esc(p.name)}</span><small>${p.score}点</small></label>
+        <input class="pick-comment" name="comment:${esc(p.code)}" maxlength="${COMMENT_MAX}" placeholder="推しコメント(任意・${COMMENT_MAX}文字まで)" value="${esc(chosen.get(p.code) ?? "")}"${on ? "" : " hidden"}>
+      </div>`;
+    }).join("") || `<p class="fine">掲載中の商品がありません。</p>`}
   </fieldset>`;
 
-/** 紹介商品を MAX_PRODUCTS 個までに制限する */
+/** 紹介商品を MAX_PRODUCTS 個までに制限し、選んだ商品だけ推しコメント欄を出す */
 export function bindProductLimit(form: HTMLFormElement, msg: HTMLElement): void {
   form.addEventListener("change", e => {
     const t = e.target as HTMLInputElement;
-    if (t.name === "products" && t.checked && form.querySelectorAll('input[name="products"]:checked').length > MAX_PRODUCTS) {
+    if (t.name !== "products") return;
+    if (t.checked && form.querySelectorAll('input[name="products"]:checked').length > MAX_PRODUCTS) {
       t.checked = false;
       msg.innerHTML = notice(`紹介できる商品は${MAX_PRODUCTS}つまでです。`, "warn");
     }
+    const comment = t.closest(".pick-row")?.querySelector<HTMLInputElement>(".pick-comment");
+    if (comment) comment.hidden = !t.checked;
   });
 }
 
-/** 記事の紹介商品を、選んだ順に入れ替える */
-export async function replaceArticleProducts(articleId: string, codes: string[]): Promise<void> {
+/** フォームから選んだ商品と推しコメントを読む(並びは画面の順) */
+export function readPicks(form: HTMLFormElement): Pick[] {
+  const fd = new FormData(form);
+  return fd.getAll("products").map(String).map(code => ({
+    code,
+    comment: String(fd.get(`comment:${code}`) ?? "").trim().slice(0, COMMENT_MAX),
+  }));
+}
+
+/** 記事の紹介商品を更新する。
+    推薦の履歴(DB のトリガー)に余計な「取り下げ→追加」が残らないよう、全部消して入れ直すのではなく、
+    外した商品だけ削除・新しく選んだ商品だけ追加・変わった推しコメントと並び順だけ更新する */
+export async function replaceArticleProducts(articleId: string, picks: Pick[]): Promise<void> {
   if (!db) return;
-  const del = await db.from("article_products").delete().eq("article_id", articleId);
-  if (del.error) throw del.error;
-  if (!codes.length) return;
-  const { data, error } = await db.from("products").select("id, code").in("code", codes);
-  if (error) throw error;
-  const idByCode = new Map((data as { id: string; code: string }[]).map(p => [p.code, p.id]));
-  const rows = codes.flatMap((c, i) => (idByCode.has(c) ? [{ article_id: articleId, product_id: idByCode.get(c)!, position: i }] : []));
-  const ins = await db.from("article_products").insert(rows);
-  if (ins.error) throw ins.error;
+  const codes = picks.map(p => p.code);
+  const [cur, prods] = await Promise.all([
+    db.from("article_products").select("product_id, position, comment").eq("article_id", articleId),
+    codes.length ? db.from("products").select("id, code").in("code", codes) : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (cur.error) throw cur.error;
+  if (prods.error) throw prods.error;
+  const idByCode = new Map(((prods.data ?? []) as { id: string; code: string }[]).map(p => [p.code, p.id]));
+  const existing = new Map(((cur.data ?? []) as { product_id: string; position: number; comment: string }[]).map(r => [r.product_id, r]));
+  const wanted = picks.flatMap((p, i) => (idByCode.has(p.code) ? [{ product_id: idByCode.get(p.code)!, position: i, comment: p.comment }] : []));
+  const wantedIds = new Set(wanted.map(w => w.product_id));
+
+  const removed = [...existing.keys()].filter(id => !wantedIds.has(id));
+  if (removed.length) {
+    const r = await db.from("article_products").delete().eq("article_id", articleId).in("product_id", removed);
+    if (r.error) throw r.error;
+  }
+  for (const w of wanted) {
+    const old = existing.get(w.product_id);
+    if (!old) {
+      const r = await db.from("article_products").insert({ article_id: articleId, ...w });
+      if (r.error) throw r.error;
+    } else if (old.position !== w.position || (old.comment ?? "") !== w.comment) {
+      const r = await db.from("article_products").update({ position: w.position, comment: w.comment })
+        .eq("article_id", articleId).eq("product_id", w.product_id);
+      if (r.error) throw r.error;
+    }
+  }
 }
 
 /** 新しい記事の slug(URL の識別子) */

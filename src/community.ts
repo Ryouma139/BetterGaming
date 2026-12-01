@@ -10,8 +10,9 @@
    権限の判定はすべて DB(RLS)が行う。この画面の制御は使いやすさのためだけ
    ============================================================ */
 import { ARTICLE_SELECT, EDITABLE, db, fetchCommunityArticles, toArticle, type ArticleStatus, type DbArticle } from "./db";
-import { MAX_PRODUCTS, bindProductLimit, bindSections, kindOptions, newSlug, productPickerHtml, readSections, replaceArticleProducts, sectionsHtml } from "./editor";
+import { MAX_PRODUCTS, bindProductLimit, bindSections, kindOptions, newSlug, productPickerHtml, readPicks, readSections, replaceArticleProducts, sectionsHtml } from "./editor";
 import { mountOtpLogin } from "./login";
+import { creatorRankingHtml, creatorRankingNote } from "./creator-rank";
 import { site } from "./site";
 import { TERMS, TERMS_ARTICLES } from "./terms";
 import { errorMessage, notice, statusBadge } from "./ui";
@@ -126,6 +127,11 @@ async function renderHub(el: HTMLElement): Promise<string> {
         <li>「必ず勝てる」「儲かる」など、賭けを煽る表現は書けません。</li>
         <li>寄稿は<b>20歳以上</b>の方に限ります。</li>
       </ul>
+    </section>
+
+    <section class="app-sec">
+      <div class="sec-head"><div><div class="en">Creator Influence</div><h2>寄稿者の影響力ランキング</h2></div><p>${esc(creatorRankingNote())}</p></div>
+      ${creatorRankingHtml()}
     </section>
 
     <section class="app-sec">
@@ -249,7 +255,8 @@ async function renderEditor(el: HTMLElement, user: User, id: string | null): Pro
     return "記事を直す";
   }
   const a = row ? toArticle(row) : null;
-  const chosen = new Set(a?.related ?? []);
+  // 選択済みの商品 → 推しコメント
+  const chosen = new Map((a?.related ?? []).map(code => [code, a?.relatedComments?.[code] ?? ""]));
 
   el.innerHTML = head(id ? "記事を直す" : "記事を書く", `署名: ${profile.display_name}`) + `
   <div class="wrap app-body app-narrow">
@@ -287,7 +294,8 @@ async function renderEditor(el: HTMLElement, user: User, id: string | null): Pro
     const text = (k: string) => String(fd.get(k) ?? "").trim();
 
     const sections = readSections(form);
-    const codes = fd.getAll("products").map(String);
+    const picks = readPicks(form);
+    const codes = picks.map(p => p.code);
 
     const errors: string[] = [];
     if (!text("title")) errors.push("タイトルを入力してください");
@@ -321,7 +329,7 @@ async function renderEditor(el: HTMLElement, user: User, id: string | null): Pro
       if (saved.error) throw saved.error;
       const articleId = (saved.data as { id: string }).id;
 
-      await replaceArticleProducts(articleId, codes);
+      await replaceArticleProducts(articleId, picks);
       location.hash = "#/community/mine";
     } catch (err) {
       msg.innerHTML = notice(`保存できませんでした: ${esc(errorMessage(err))}`, "warn");

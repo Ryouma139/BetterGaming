@@ -60,6 +60,29 @@ export interface ProductInput {
   url: string;
 }
 
+/** 寄稿記事による推薦(スコアには影響しない) */
+export interface Endorsement {
+  articleSlug: string;
+  articleTitle: string;
+  author: string;
+  /** 推しコメント(空のこともある) */
+  comment: string;
+  /** 推薦した日 */
+  date: string;
+}
+
+/** 寄稿者の影響力ランキングの1行(直近の期間に、記事から生まれたクリックのポイント) */
+export interface CreatorRank {
+  rank: number;
+  name: string;
+  points: number;
+  direct: number;
+  assisted: number;
+  articles: number;
+  /** 押し上げた商品(寄与の大きい順)。share はその商品のクリック全体に占める割合(%) */
+  boosted: { code: string; name: string; points: number; share: number }[];
+}
+
 /** 画面で使う商品データ。採点はすべて scoring.ts が自動で付ける */
 export interface Product extends ProductInput {
   /** 項目ごとの点数 */
@@ -68,6 +91,8 @@ export interface Product extends ProductInput {
   reasons: ScoreReasons;
   /** 合計 */
   score: number;
+  /** 公開中の寄稿記事による推薦(新しい順) */
+  endorsements?: Endorsement[];
 }
 
 export interface ArticleSection {
@@ -94,6 +119,8 @@ export interface Article {
   sections: ArticleSection[];
   /** 記事末尾に並べる商品 ID */
   related: string[];
+  /** 商品 ID → この記事での推しコメント */
+  relatedComments?: Record<string, string>;
   /** 「このコレクションをすべて見る」の絞り込み先 */
   jump?: CollectionKey;
   /** 寄稿者の表示名(運営の記事は省略) */
