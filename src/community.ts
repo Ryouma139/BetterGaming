@@ -5,20 +5,20 @@
      #/community/mine        自分の記事と分配額
      #/community/new         記事を書く
      #/community/edit/<id>   記事を直す
-     #/community/review      審査(管理者のみ)
      #/terms/creator         寄稿者規約
+   審査・記事の管理は管理画面(/admin/)で行う
    権限の判定はすべて DB(RLS)が行う。この画面の制御は使いやすさのためだけ
    ============================================================ */
-import { ARTICLE_SELECT, EDITABLE, STATUS_LABEL, db, fetchCommunityArticles, toArticle, type ArticleStatus, type DbArticle } from "./db";
+import { ARTICLE_SELECT, EDITABLE, db, fetchCommunityArticles, toArticle, type ArticleStatus, type DbArticle } from "./db";
+import { MAX_PRODUCTS, bindProductLimit, bindSections, kindOptions, newSlug, productPickerHtml, readSections, replaceArticleProducts, sectionsHtml } from "./editor";
+import { mountOtpLogin } from "./login";
 import { site } from "./site";
 import { TERMS, TERMS_ARTICLES } from "./terms";
-import type { ArticleSection } from "./types";
+import { errorMessage, notice, statusBadge } from "./ui";
 import { articleCard, esc, formatDate } from "./util";
 
 export const isAppRoute = (hash: string): boolean => /^#\/(community|terms)(\/|$)/.test(hash);
 
-const KINDS = ["観戦記", "商品紹介", "比較・選び方", "知識・情報", "ライフスタイル"];
-const MAX_PRODUCTS = 6;
 const AFTER_LOGIN_KEY = "bg:after-login";
 const pct = (n: number) => `${Math.round(n * 100)}%`;
 
@@ -32,8 +32,6 @@ const head = (title: string, lead = "", crumbs = true) => `
       ${lead ? `<p>${esc(lead)}</p>` : ""}
     </div>
   </div>`;
-
-const notice = (html: string, kind: "info" | "warn" | "ok" = "info") => `<div class="notice notice-${kind}">${html}</div>`;
 
 const notConfigured = () => notice(
   "「集まる」は準備中です。データベース(Neon)の接続設定が済むと、ログインして記事を書けるようになります。",
@@ -52,13 +50,13 @@ async function currentUser(): Promise<User | null> {
   return u ? { id: u.id, ...(u.email ? { email: u.email } : {}) } : null;
 }
 
-const statusBadge = (s: ArticleStatus) => `<span class="status status-${s}">${STATUS_LABEL[s] ?? s}</span>`;
-
 /* ---------- 入口 ---------- */
 /** ルートに応じて描画し、ページタイトルを返す */
 export async function renderApp(hash: string, el: HTMLElement): Promise<string> {
   const path = hash.replace(/^#/, "");
   if (path === "/terms/creator") return renderTerms(el);
+  // 審査は管理画面に移した(旧 URL からの案内)
+  if (path === "/community/review") { location.href = "/admin/#/articles?status=pending_review"; return "審査"; }
   if (path === "/community") return renderHub(el);
   if (!db) { el.innerHTML = head("集まる") + `<div class="wrap app-body">${notConfigured()}</div>`; return "集まる"; }
   if (path === "/community/login") return renderLogin(el);
@@ -72,7 +70,6 @@ export async function renderApp(hash: string, el: HTMLElement): Promise<string> 
   if (path === "/community/new") return renderEditor(el, user, null);
   const edit = path.match(/^\/community\/edit\/([0-9a-f-]{36})$/);
   if (edit) return renderEditor(el, user, edit[1]!);
-  if (path === "/community/review") return renderReview(el, user);
 
   el.innerHTML = head("ページが見つかりません") + `<div class="wrap app-body"><a href="#/community">集まるトップへ</a></div>`;
   return "集まる";
@@ -146,63 +143,13 @@ async function renderHub(el: HTMLElement): Promise<string> {
 }
 
 /* ---------- ログイン ---------- */
-/* 2段階: ① メールアドレスに確認コードを送る → ② 届いたコードを入力してログイン
-   はじめての方は、この手順でアカウントも作られる */
 function renderLogin(el: HTMLElement, message = ""): string {
   el.innerHTML = head("ログイン", "メールアドレスに届く確認コードでログインします。パスワードは不要です。はじめての方もこのままアカウントが作られます。") + `
   <div class="wrap app-body app-narrow">
     ${message ? notice(esc(message)) : ""}
-    <form class="form" id="otp-send">
-      <label>メールアドレス<input type="email" name="email" required autocomplete="email" placeholder="you@example.com"></label>
-      <button class="btn btn-gold" type="submit">確認コードを送る</button>
-    </form>
-    <form class="form" id="otp-verify" hidden>
-      <p class="fine" id="otp-sent-to"></p>
-      <label>確認コード<input name="code" required inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="123456"></label>
-      <div class="app-actions">
-        <button class="btn btn-gold" type="submit">ログイン</button>
-        <button class="btn btn-outline" type="button" id="otp-back">メールアドレスを入れ直す</button>
-      </div>
-    </form>
-    <div id="login-msg" role="status"></div>
+    <div id="login-box"></div>
   </div>`;
-
-  const sendForm = el.querySelector<HTMLFormElement>("#otp-send")!;
-  const verifyForm = el.querySelector<HTMLFormElement>("#otp-verify")!;
-  const msg = el.querySelector<HTMLElement>("#login-msg")!;
-  let email = "";
-
-  sendForm.addEventListener("submit", async e => {
-    e.preventDefault();
-    email = String(new FormData(sendForm).get("email") ?? "").trim();
-    const btn = sendForm.querySelector("button")!;
-    btn.disabled = true;
-    const { error } = await db!.auth.signInWithOtp({ email });
-    btn.disabled = false;
-    if (error) { msg.innerHTML = notice(`送信できませんでした: ${esc(error.message)}`, "warn"); return; }
-    msg.innerHTML = "";
-    el.querySelector("#otp-sent-to")!.textContent = `${email} に確認コードを送りました。メールに書かれたコードを入力してください。`;
-    sendForm.hidden = true;
-    verifyForm.hidden = false;
-    verifyForm.querySelector<HTMLInputElement>('[name="code"]')!.focus();
-  });
-
-  el.querySelector("#otp-back")!.addEventListener("click", () => {
-    verifyForm.hidden = true;
-    sendForm.hidden = false;
-    msg.innerHTML = "";
-  });
-
-  verifyForm.addEventListener("submit", async e => {
-    e.preventDefault();
-    const token = String(new FormData(verifyForm).get("code") ?? "").replace(/\s/g, "");
-    const btn = verifyForm.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-    btn.disabled = true;
-    const { error } = await db!.auth.verifyOtp({ email, token, type: "email" });
-    btn.disabled = false;
-    if (error) { msg.innerHTML = notice(`ログインできませんでした: ${esc(error.message)}`, "warn"); return; }
-    goAfterLogin();
-  });
+  mountOtpLogin(el.querySelector<HTMLElement>("#login-box")!, goAfterLogin);
   return "ログイン";
 }
 
@@ -224,7 +171,7 @@ async function renderMine(el: HTMLElement, user: User): Promise<string> {
   <div class="wrap app-body">
     <div class="app-actions">
       <a class="btn btn-gold" href="#/community/new">記事を書く</a>
-      ${isAdmin ? `<a class="btn btn-outline" href="#/community/review">審査する(管理者)</a>` : ""}
+      ${isAdmin ? `<a class="btn btn-outline" href="/admin/">管理画面(審査・記事の編集)</a>` : ""}
       <button class="btn btn-outline" type="button" id="signout">ログアウト</button>
     </div>
 
@@ -285,16 +232,6 @@ async function renderMine(el: HTMLElement, user: User): Promise<string> {
 }
 
 /* ---------- 記事を書く・直す ---------- */
-const secEditor = (s: Partial<ArticleSection> = {}) => `
-  <fieldset class="sec-editor">
-    <legend>セクション</legend>
-    <label>見出し<input name="heading" maxlength="60" value="${esc(s.heading ?? "")}"></label>
-    <label>本文(空行で段落を分けます)<textarea name="body" rows="6">${esc((s.body ?? []).join("\n\n"))}</textarea></label>
-    <label>箇条書き(任意・1行に1つ)<textarea name="points" rows="3">${esc((s.points ?? []).join("\n"))}</textarea></label>
-    <label>ワンポイント(任意)<input name="tip" maxlength="200" value="${esc(s.tip ?? "")}"></label>
-    <button class="btn-link" type="button" data-remove-sec>このセクションを削除</button>
-  </fieldset>`;
-
 async function renderEditor(el: HTMLElement, user: User, id: string | null): Promise<string> {
   const [{ data: profile }, { data: accepted }, existing] = await Promise.all([
     db!.from("profiles").select("display_name").eq("user_id", user.id).maybeSingle(),
@@ -318,19 +255,14 @@ async function renderEditor(el: HTMLElement, user: User, id: string | null): Pro
   <div class="wrap app-body app-narrow">
     ${row?.status === "rejected" && row.review_note ? notice(`差し戻し理由: ${esc(row.review_note)}`, "warn") : ""}
     <form class="form" id="editor" novalidate>
-      <label>種類<select name="kind">${KINDS.map(k => `<option${a?.kind === k ? " selected" : ""}>${k}</option>`).join("")}</select></label>
+      <label>種類<select name="kind">${kindOptions(a?.kind)}</select></label>
       <label>タイトル(80文字まで)<input name="title" required maxlength="80" value="${esc(a?.title ?? "")}"></label>
       <label>一覧に出す説明(160文字まで)<input name="summary" required maxlength="160" value="${esc(a?.summary ?? "")}"></label>
       <label>リード文(600文字まで)<textarea name="lead" required maxlength="600" rows="3">${esc(a?.lead ?? "")}</textarea></label>
 
-      <div id="sec-list">${(a?.sections.length ? a.sections : [{}]).map(secEditor).join("")}</div>
-      <button class="btn btn-outline" type="button" id="add-sec">+ セクションを追加</button>
+      ${sectionsHtml(a?.sections ?? [])}
 
-      <fieldset class="picker">
-        <legend>紹介する商品(${MAX_PRODUCTS}つまで・選定基準${site.passScore}点以上の掲載商品のみ)</legend>
-        ${site.products.map(p => `<label class="pick"><input type="checkbox" name="products" value="${esc(p.id)}"${chosen.has(p.id) ? " checked" : ""}>
-          <span>${esc(p.name)}</span><small>${p.score}点</small></label>`).join("")}
-      </fieldset>
+      ${productPickerHtml(site.products.map(p => ({ code: p.id, name: p.name, score: p.score })), chosen, `紹介する商品(${MAX_PRODUCTS}つまで・選定基準${site.passScore}点以上の掲載商品のみ)`)}
 
       ${accepted ? `<p class="fine">寄稿者規約(${TERMS.version}版)に同意済みです。</p>` : `
       <label class="check"><input type="checkbox" name="agree"> <span><a href="#/terms/creator" target="_blank">寄稿者規約</a>を読み、同意します(20歳以上であることを含む)。審査に出すときに必要です。</span></label>`}
@@ -344,21 +276,9 @@ async function renderEditor(el: HTMLElement, user: User, id: string | null): Pro
   </div>`;
 
   const form = el.querySelector<HTMLFormElement>("#editor")!;
-  const secList = el.querySelector<HTMLElement>("#sec-list")!;
   const msg = el.querySelector<HTMLElement>("#editor-msg")!;
-
-  el.querySelector("#add-sec")!.addEventListener("click", () => secList.insertAdjacentHTML("beforeend", secEditor()));
-  secList.addEventListener("click", e => {
-    const b = (e.target as HTMLElement).closest("[data-remove-sec]");
-    if (b && secList.children.length > 1) b.closest("fieldset")?.remove();
-  });
-  form.addEventListener("change", e => {
-    const t = e.target as HTMLInputElement;
-    if (t.name === "products" && t.checked && form.querySelectorAll('input[name="products"]:checked').length > MAX_PRODUCTS) {
-      t.checked = false;
-      msg.innerHTML = notice(`紹介できる商品は${MAX_PRODUCTS}つまでです。`, "warn");
-    }
-  });
+  bindSections(form);
+  bindProductLimit(form, msg);
 
   form.addEventListener("submit", async e => {
     e.preventDefault();
@@ -366,15 +286,7 @@ async function renderEditor(el: HTMLElement, user: User, id: string | null): Pro
     const fd = new FormData(form);
     const text = (k: string) => String(fd.get(k) ?? "").trim();
 
-    const sections: ArticleSection[] = [...secList.querySelectorAll<HTMLFieldSetElement>(".sec-editor")].flatMap(fs => {
-      const v = (n: string) => (fs.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[name="${n}"]`)?.value ?? "").trim();
-      const heading = v("heading");
-      const body = v("body").split(/\n\s*\n/).map(t => t.trim()).filter(Boolean);
-      const points = v("points").split("\n").map(t => t.trim()).filter(Boolean);
-      const tip = v("tip");
-      if (!heading && body.length === 0) return [];
-      return [{ heading, body, ...(points.length ? { points } : {}), ...(tip ? { tip } : {}) }];
-    });
+    const sections = readSections(form);
     const codes = fd.getAll("products").map(String);
 
     const errors: string[] = [];
@@ -404,78 +316,19 @@ async function renderEditor(el: HTMLElement, user: User, id: string | null): Pro
       const saved = id
         ? await db!.from("articles").update(payload).eq("id", id).select("id").single()
         : await db!.from("articles")
-            .insert({ ...payload, slug: `c-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}` })
+            .insert({ ...payload, slug: newSlug("c") })
             .select("id").single();
       if (saved.error) throw saved.error;
       const articleId = (saved.data as { id: string }).id;
 
-      // 紹介する商品を入れ替える
-      const del = await db!.from("article_products").delete().eq("article_id", articleId);
-      if (del.error) throw del.error;
-      if (codes.length) {
-        const { data: prods, error } = await db!.from("products").select("id, code").in("code", codes);
-        if (error) throw error;
-        const idByCode = new Map((prods as { id: string; code: string }[]).map(p => [p.code, p.id]));
-        const rows = codes.flatMap((c, i) => (idByCode.has(c) ? [{ article_id: articleId, product_id: idByCode.get(c)!, position: i }] : []));
-        const ins = await db!.from("article_products").insert(rows);
-        if (ins.error) throw ins.error;
-      }
+      await replaceArticleProducts(articleId, codes);
       location.hash = "#/community/mine";
     } catch (err) {
-      msg.innerHTML = notice(`保存できませんでした: ${esc((err as { message?: string }).message ?? err)}`, "warn");
+      msg.innerHTML = notice(`保存できませんでした: ${esc(errorMessage(err))}`, "warn");
       form.querySelectorAll("button").forEach(b => (b.disabled = false));
     }
   });
   return id ? "記事を直す" : "記事を書く";
-}
-
-/* ---------- 審査(管理者) ---------- */
-async function renderReview(el: HTMLElement, _user: User): Promise<string> {
-  const { data: isAdmin } = await db!.rpc("is_admin");
-  if (!isAdmin) {
-    el.innerHTML = head("審査") + `<div class="wrap app-body">${notice("管理者だけが使えるページです。", "warn")}</div>`;
-    return "審査";
-  }
-  const { data } = await db!.from("articles").select(ARTICLE_SELECT).eq("status", "pending_review").order("updated_at");
-  const rows = (data ?? []) as unknown as DbArticle[];
-
-  el.innerHTML = head("審査", "審査待ちの寄稿記事です。プレビューで内容を確認してから承認してください。") + `
-  <div class="wrap app-body">
-    ${rows.length ? `<div class="table-wrap"><table class="table">
-      <thead><tr><th>タイトル</th><th>寄稿者</th><th>申請日</th><th></th></tr></thead>
-      <tbody>${rows.map(r => `<tr>
-        <td>${esc(r.title)}<div class="fine">${esc(r.summary)}</div></td>
-        <td>${esc(r.profiles?.display_name ?? "")}</td>
-        <td>${formatDate(r.updated_at)}</td>
-        <td class="row-actions">
-          <a href="#/article/${esc(r.slug)}" target="_blank">プレビュー</a>
-          <button class="btn-link" data-approve="${esc(r.id)}">承認して公開</button>
-          <button class="btn-link danger" data-reject="${esc(r.id)}">差し戻す</button>
-        </td></tr>`).join("")}</tbody></table></div>`
-    : `<div class="empty">審査待ちの記事はありません。</div>`}
-    <div id="review-msg" role="status"></div>
-  </div>`;
-
-  // この画面の要素に付ける(画面を描き直すと要素ごと消えるので、ハンドラが溜まらない)
-  el.querySelector(".app-body")!.addEventListener("click", async e => {
-    const t = e.target as HTMLElement;
-    const approve = t.closest<HTMLElement>("[data-approve]")?.dataset.approve;
-    const reject = t.closest<HTMLElement>("[data-reject]")?.dataset.reject;
-    if (!approve && !reject) return;
-    const now = new Date().toISOString();
-    let update: Record<string, unknown>;
-    if (approve) {
-      update = { status: "published", published_at: now, reviewed_at: now, review_note: null };
-    } else {
-      const note = prompt("差し戻しの理由(寄稿者に表示されます)");
-      if (!note) return;
-      update = { status: "rejected", reviewed_at: now, review_note: note };
-    }
-    const { error } = await db!.from("articles").update(update).eq("id", approve ?? reject!);
-    if (error) el.querySelector("#review-msg")!.innerHTML = notice(esc(error.message), "warn");
-    else void renderReview(el, _user);
-  });
-  return "審査";
 }
 
 /* ---------- 寄稿者規約 ---------- */

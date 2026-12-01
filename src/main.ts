@@ -1,3 +1,6 @@
+// 公開先のサーバーが /admin をサイト本体で返した場合も、管理画面へ移す
+if (location.pathname === "/admin") location.replace("/admin/" + location.hash);
+
 import "./style.css";
 import { initCommunity, isAppRoute, renderApp } from "./community";
 import { COLLECTIONS, GATE_COLORS } from "./data";
