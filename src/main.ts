@@ -7,7 +7,7 @@ import { SCORE_ISSUES } from "./scoring";
 import { loadSite, maxScore, site } from "./site";
 import { TERMS } from "./terms";
 import { type Article, type CollectionKey, type Genre, type Product, type SortKey, type State } from "./types";
-import { $, esc, formatDate, prefersReducedMotion, yen } from "./util";
+import { $, articleCard, esc, formatDate, isNew, prefersReducedMotion, yen } from "./util";
 
 /* ---------- helpers ---------- */
 const stars = (r: number): string => {
@@ -150,21 +150,17 @@ function renderRanking(): void {
     : "クリック数が集まるまでは、編集部のおすすめ順で表示しています。毎月、前月のクリック数をもとに更新します。";
 }
 
-const articleHref = (a: Article): string => `#/article/${a.slug}`;
 /** 日本語は約500字/分で計算 */
 const readMinutes = (a: Article): number => {
   const chars = [a.lead, ...a.sections.flatMap(s => [s.heading, ...s.body, ...(s.points ?? []), s.tip ?? ""])].join("").length;
   return Math.max(1, Math.round(chars / 500));
 };
 
+/** トップの「読みもの」に並べる数(運営・寄稿を合わせて新しい順) */
+const GUIDE_LIMIT = 8;
+
 function renderArticles(): void {
-  $("articles").innerHTML = site.articles.map(a => `
-    <article class="article">
-      <span class="kind">${esc(a.kind)}</span>
-      <h3>${esc(a.title)}</h3>
-      <p>${esc(a.summary)}</p>
-      <a class="more" href="${articleHref(a)}">記事を読む →</a>
-    </article>`).join("");
+  $("articles").innerHTML = site.articles.slice(0, GUIDE_LIMIT).map(articleCard).join("");
 }
 
 function renderArticleView(a: Article): void {
@@ -181,7 +177,7 @@ function renderArticleView(a: Article): void {
       <div class="wrap post-narrow">
         <nav class="crumbs" aria-label="パンくず"><a href="#top">ホーム</a><span aria-hidden="true">/</span>${isCommunity ? `<a href="#/community">集まる</a>` : `<a href="#guide">読みもの</a>`}</nav>
         <span class="kind">${esc(a.kind)}${isCommunity ? " ・ 寄稿" : ""}</span>
-        <h1>${esc(a.title)}</h1>
+        <h1>${esc(a.title)}${isNew(a.date) && !isPreview ? ` <span class="badge-new">NEW</span>` : ""}</h1>
         <div class="post-meta">${isCommunity ? `<span class="author">${esc(a.author)}</span>` : ""}<time datetime="${esc(a.date)}">${formatDate(a.date)}</time><span>約${readMinutes(a)}分で読めます</span><span class="pr-mini">PR</span></div>
       </div>
     </div>
@@ -209,13 +205,7 @@ function renderArticleView(a: Article): void {
     </section>` : ""}
     <section class="wrap post-more">
       <div class="sec-head"><div><div class="en">More Guides</div><h2>ほかの読みもの</h2></div></div>
-      <div class="articles articles-3">${others.map(o => `
-        <article class="article">
-          <span class="kind">${esc(o.kind)}</span>
-          <h3>${esc(o.title)}</h3>
-          <p>${esc(o.summary)}</p>
-          <a class="more" href="${articleHref(o)}">記事を読む →</a>
-        </article>`).join("")}</div>
+      <div class="articles articles-3">${others.slice(0, 3).map(articleCard).join("")}</div>
     </section>`;
 }
 

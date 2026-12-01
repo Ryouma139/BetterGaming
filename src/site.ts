@@ -15,7 +15,7 @@ import {
 
 export interface SiteData {
   products: Product[];
-  /** 運営の記事(読みもの) */
+  /** 公開中の記事(運営・寄稿をまとめて新しい順) */
   articles: Article[];
   genres: string[];
   criteria: readonly Criterion[];
@@ -99,7 +99,8 @@ export async function loadSite(): Promise<void> {
       db.from("published_products")
         .select("id, code, name, collection_key, description, image_url, affiliate_url, genres, total_score, scores, reasons, price, review_average, review_count, price_checked_at")
         .order("total_score", { ascending: false }),
-      db.from("articles").select(ARTICLE_SELECT).eq("status", "published").is("author_id", null).order("published_at", { ascending: false }),
+      // 運営の記事と寄稿記事をまとめて新しい順に(寄稿記事は author に署名が入る)
+      db.from("articles").select(ARTICLE_SELECT).eq("status", "published").order("published_at", { ascending: false }),
       db.from("genres").select("name").order("sort_order"),
       db.from("criteria").select("key, label, max_points, description").order("sort_order"),
       db.from("criterion_levels").select("criterion_key, min_points, max_points, text").order("max_points", { ascending: false }),

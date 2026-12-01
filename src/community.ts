@@ -13,7 +13,7 @@ import { ARTICLE_SELECT, EDITABLE, STATUS_LABEL, db, fetchCommunityArticles, toA
 import { site } from "./site";
 import { TERMS, TERMS_ARTICLES } from "./terms";
 import type { ArticleSection } from "./types";
-import { esc, formatDate } from "./util";
+import { articleCard, esc, formatDate } from "./util";
 
 export const isAppRoute = (hash: string): boolean => /^#\/(community|terms)(\/|$)/.test(hash);
 
@@ -140,14 +140,7 @@ async function renderHub(el: HTMLElement): Promise<string> {
   const list = el.querySelector<HTMLElement>("#community-list")!;
   const items = await fetchCommunityArticles();
   list.innerHTML = items.length
-    ? items.map(a => `
-      <article class="article">
-        <span class="kind">${esc(a.kind)}</span>
-        <h3>${esc(a.title)}</h3>
-        <p>${esc(a.summary)}</p>
-        <span class="byline">${esc(a.author ?? "")} ・ ${formatDate(a.date)}</span>
-        <a class="more" href="#/article/${esc(a.slug)}">記事を読む →</a>
-      </article>`).join("")
+    ? items.map(articleCard).join("")
     : `<div class="empty">まだ記事がありません。最初の一本を書いてみませんか?</div>`;
   return "集まる";
 }
