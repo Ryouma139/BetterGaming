@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>BETTER GAMING</title>
+  <meta name="description" content="競馬・競艇・競輪・麻雀・ポーカー・ゲームを楽しむ人のための厳選アイテムを、楽天ROOMで紹介するセレクトメディア。">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=Shippori+Mincho+B1:wght@600;800&family=Noto+Sans+JP:wght@400;500;700&display=swap">
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap">
+    <a class="logo" href="#top" aria-label="BETTER GAMING トップ">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 5h14v5a7 7 0 0 1-14 0z" fill="#c9a23a"/><path d="M9 7H5a4 4 0 0 0 5 6M23 7h4a4 4 0 0 1-5 6" fill="none" stroke="#c9a23a" stroke-width="2"/><rect x="14" y="16" width="4" height="6" fill="#c9a23a"/><rect x="10" y="22" width="12" height="4" rx="1" fill="#c9a23a"/></svg>
+      <b>BETTER GAMING</b>
+    </a>
+    <nav class="nav" aria-label="サイト内">
+      <a href="#items">アイテム</a>
+      <a href="#ranking">ランキング</a>
+      <a href="#guide">読みもの</a>
+      <a href="#criteria">選定基準</a>
+      <a href="#follow">フォロー</a>
+    </nav>
+    <span class="pr-chip">本サイトはPRを含みます</span>
+  </div>
+</header>
+
+<main id="top">
+  <div id="home">
+  <section class="hero">
+    <div class="wrap">
+      <div>
+        <div class="eyebrow">Selected items for gamers</div>
+        <h1>BETTER<br>GAMING</h1>
+        <div class="tagline">遊びを、もっと快適に。</div>
+        <p class="lead">競馬・競艇・競輪・麻雀・ポーカー・ゲーム。勝負の時間を快適にする道具を、80点以上の基準で厳選して楽天ROOMで紹介しています。</p>
+        <div class="hero-cta">
+          <a class="btn btn-gold" href="#items">厳選アイテムを見る</a>
+          <a class="btn btn-ghost" href="#follow">楽天ROOMをフォロー</a>
+        </div>
+      </div>
+      <aside class="racecard" aria-labelledby="rc-title">
+        <h2 id="rc-title">TODAY'S CARD ・ 今週の注目</h2>
+        <ol id="racecard"></ol>
+        <div class="note">枠番の色は競馬の枠色。数字は当サイトの選定スコア(100点満点)です。</div>
+      </aside>
+    </div>
+  </section>
+
+  <div class="genres">
+    <div class="wrap" role="group" aria-label="ジャンルで絞り込む" id="genre-chips">
+      <span class="label">ジャンル</span>
+    </div>
+  </div>
+
+  <section class="block wrap" id="collections">
+    <div class="sec-head">
+      <div><div class="en">Collections</div><h2>楽天ROOMのコレクション</h2></div>
+      <p>ROOMの5つのコレクションと同じ分類です。タップで下の一覧を絞り込めます。</p>
+    </div>
+    <div class="collections" id="collections-list"></div>
+  </section>
+
+  <section class="block wrap" id="items">
+    <div class="sec-head">
+      <div><div class="en">Selected Items</div><h2>厳選アイテム</h2></div>
+    </div>
+    <div class="toolbar">
+      <span id="count" aria-live="polite"></span>
+      <label>並び替え
+        <select id="sort">
+          <option value="score">選定スコア順</option>
+          <option value="price-asc">価格の安い順</option>
+          <option value="price-desc">価格の高い順</option>
+          <option value="rating">レビュー評価順</option>
+        </select>
+      </label>
+    </div>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <section class="block wrap" id="ranking">
+    <div class="sec-head">
+      <div><div class="en">Ranking</div><h2>人気アイテムランキング TOP5</h2></div>
+      <p>ROOMでのいいね数とクリック数をもとに毎月更新します。</p>
+    </div>
+    <div class="ranking" id="ranking-list"></div>
+  </section>
+
+  <section class="block wrap" id="guide">
+    <div class="sec-head">
+      <div><div class="en">Guide</div><h2>読みもの</h2></div>
+      <p>道具選びの前に知っておきたい基本と、遊びの時間を整えるヒント。</p>
+    </div>
+    <div class="articles" id="articles"></div>
+  </section>
+
+  <section class="block wrap" id="criteria">
+    <div class="sec-head">
+      <div><div class="en">Selection Criteria</div><h2>商品の選定基準</h2></div>
+    </div>
+    <div class="criteria">
+      <div class="bars" id="bars"></div>
+      <div class="criteria-text">
+        <h3>合計80点以上のものだけを掲載</h3>
+        <p>6つの項目を、楽天の商品データ(価格・レビュー・商品説明)から決まった計算式で自動採点し、100点満点で80点に届かないものは紹介しません。各カードの右上の数字がその合計点で、「スコア内訳」から項目ごとの点数と計算の根拠を確認できます。</p>
+        <ul>
+          <li>価格・評価は掲載時点の楽天市場の情報です。購入前に販売ページで最新情報をご確認ください。</li>
+          <li>採点に人の判断は入らないため、メーカーからの依頼による掲載もスコアに影響しません。</li>
+          <li>賭け金を増やすための商品や、勝ちを保証する情報商材は扱いません。</li>
+        </ul>
+      </div>
+    </div>
+    <h3 class="rubric-title">項目ごとの計算方法</h3>
+    <div class="rubric" id="rubric"></div>
+  </section>
+  </div>
+
+  <article class="post" id="article-view" hidden></article>
+
+  <section class="follow" id="follow">
+    <div class="wrap">
+      <div>
+        <h2>新着アイテムはSNSで先にお知らせ</h2>
+        <p>楽天ROOMでは全アイテムを、InstagramとThreadsでは週替わりのおすすめを投稿しています。</p>
+      </div>
+      <div class="sns" id="sns"></div>
+    </div>
+  </section>
+
+  <section class="care" aria-labelledby="care-title">
+    <div class="wrap">
+      <div class="badge" aria-hidden="true">20</div>
+      <div>
+        <h2 id="care-title">ギャンブルは20歳になってから、無理のない範囲で</h2>
+        <ul>
+          <li>公営競技の投票券は20歳未満の方は購入できません。</li>
+          <li>予算と時間を決めて、その範囲で楽しみましょう。負けを取り返そうとする賭け方はおすすめしません。</li>
+          <li>のめり込みが気になるときは、お住まいの都道府県の精神保健福祉センターや保健所に相談できます。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="row">
+      <b>BETTER GAMING</b>
+      <span>Selected items for gamers ・ 遊びを、もっと快適に。</span>
+    </div>
+    <div>当サイトは楽天アフィリエイトに参加しており、紹介した商品の購入により収益を得ることがあります。掲載価格・評価は掲載時点のもので、変動する場合があります。</div>
+  </div>
+</footer>
+
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
