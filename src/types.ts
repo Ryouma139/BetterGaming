@@ -1,5 +1,7 @@
+/** ジャンルの初期値(DB の genres テーブルの初期データにもなる)。画面は DB のジャンル一覧を使う */
 export const GENRES = ["競馬", "競艇", "競輪", "麻雀", "ポーカー", "ゲーム"] as const;
-export type Genre = (typeof GENRES)[number];
+/** ジャンル名。DB で追加できるように文字列で扱う */
+export type Genre = string;
 
 export const COLLECTION_KEYS = ["RACE", "BOOKS", "DESK", "GAME", "DAILY"] as const;
 export type CollectionKey = (typeof COLLECTION_KEYS)[number];
@@ -49,6 +51,8 @@ export interface ProductInput {
   reviews: number;
   /** ランキング順位(1〜5)。ランキング外なら省略 */
   rank?: number;
+  /** 価格・レビューを確認した日(DB の product_snapshots.fetched_at) */
+  checkedAt?: string;
   /** 商品画像の URL(https)。空ならカテゴリのアイコンを表示 */
   image?: string;
   desc: string;
@@ -92,6 +96,10 @@ export interface Article {
   related: string[];
   /** 「このコレクションをすべて見る」の絞り込み先 */
   jump?: CollectionKey;
+  /** 寄稿者の表示名(運営の記事は省略) */
+  author?: string;
+  /** DB の公開状態(公開中以外ならプレビュー表示) */
+  status?: string;
 }
 
 export interface SnsLink {

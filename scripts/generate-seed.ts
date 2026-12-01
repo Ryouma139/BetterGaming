@@ -1,4 +1,4 @@
-/* src/data.ts の内容から supabase/seed.sql を生成する
+/* src/data.ts の内容から db/seed.sql を生成する
    使い方: npm run db:seed
    - ID は商品コードや slug から決まる固定の UUID なので、何度生成しても同じ結果になる
    - 掲載基準を満たさない商品は draft(非公開)で入る                                    */
@@ -9,7 +9,7 @@ import { ARTICLES, COLLECTIONS, CRITERIA, PASS_SCORE, PRODUCT_INPUTS, SNS } from
 import { PRODUCTS, SCORED_PRODUCTS } from "../src/scoring";
 import { GENRES } from "../src/types";
 
-const OUT = resolve(import.meta.dirname, "../supabase/seed.sql");
+const OUT = resolve(import.meta.dirname, "../db/seed.sql");
 
 /** 名前から決まる UUID(v5 形式) */
 const uuid = (name: string): string => {

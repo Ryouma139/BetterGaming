@@ -1,24 +1,26 @@
 import "./style.css";
-import { ARTICLES, COLLECTIONS, CRITERIA, GATE_COLORS, PASS_SCORE, SNS } from "./data";
+import { initCommunity, isAppRoute, renderApp } from "./community";
+import { COLLECTIONS, GATE_COLORS } from "./data";
+import { fetchArticleBySlug, recordClick, type Attribution, type Placement } from "./db";
 import { icon } from "./icons";
-import { MAX_SCORE, PRODUCTS, SCORE_ISSUES } from "./scoring";
-import { GENRES, type Article, type CollectionKey, type Genre, type Product, type SortKey, type State } from "./types";
+import { SCORE_ISSUES } from "./scoring";
+import { loadSite, maxScore, site } from "./site";
+import { TERMS } from "./terms";
+import { type Article, type CollectionKey, type Genre, type Product, type SortKey, type State } from "./types";
+import { $, esc, formatDate, prefersReducedMotion, yen } from "./util";
 
 /* ---------- helpers ---------- */
-const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
-  const el = document.getElementById(id);
-  if (!el) throw new Error(`#${id} が見つかりません`);
-  return el as T;
-};
-
-const yen = (n: number): string => "¥" + n.toLocaleString("ja-JP");
 const stars = (r: number): string => {
   const n = Math.round(r);
   return "★".repeat(n) + "☆".repeat(5 - n);
 };
-const ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
-const esc = (s: unknown): string => String(s).replace(/[&<>"]/g, c => ESC[c] ?? c);
-const linkAttrs = (p: Product): string => `href="${esc(p.url)}" target="_blank" rel="sponsored noopener"`;
+/** "2026-12-01T…" → "12/1" */
+const shortDate = (iso: string): string => {
+  const m = iso.match(/^\d{4}-(\d{2})-(\d{2})/);
+  return m ? `${Number(m[1])}/${Number(m[2])}` : "";
+};
+/** data-code はクリック計測に使う */
+const linkAttrs = (p: Product): string => `href="${esc(p.url)}" target="_blank" rel="sponsored noopener" data-code="${esc(p.id)}"`;
 
 const collOf = (key: CollectionKey) => {
   const c = COLLECTIONS.find(c => c.key === key);
@@ -33,14 +35,12 @@ const SORTERS: Record<SortKey, (a: Product, b: Product) => number> = {
   rating: (a, b) => b.rating - a.rating,
 };
 
-const prefersReducedMotion = (): boolean => matchMedia("(prefers-reduced-motion: reduce)").matches;
-
 /* ---------- state ---------- */
 const state: State = { genre: "all", coll: null, sort: "score" };
 
 /* ---------- render ---------- */
 function renderRacecard(): void {
-  const top = [...PRODUCTS].sort(SORTERS.score).slice(0, 5);
+  const top = [...site.products].sort(SORTERS.score).slice(0, 5);
   $("racecard").innerHTML = top.map((p, i) => {
     const [bg, fg] = GATE_COLORS[i] ?? ["#ffffff", "#111"];
     return `<li><span class="gate" style="background:${bg};color:${fg};border:1px solid #c5cdbf">${i + 1}</span>
@@ -50,10 +50,11 @@ function renderRacecard(): void {
 }
 
 function renderGenreChips(): void {
-  const options: (Genre | "all")[] = ["all", ...GENRES];
+  const options: (Genre | "all")[] = ["all", ...site.genres];
   const host = $("genre-chips");
+  host.querySelectorAll(".chip").forEach(b => b.remove());
   host.insertAdjacentHTML("beforeend", options.map(g =>
-    `<button class="chip" data-genre="${g}" aria-pressed="${state.genre === g}">${g === "all" ? "すべて" : g}</button>`
+    `<button class="chip" data-genre="${esc(g)}" aria-pressed="${state.genre === g}">${g === "all" ? "すべて" : esc(g)}</button>`
   ).join(""));
 }
 
@@ -64,7 +65,7 @@ function syncGenreChips(): void {
 
 function renderCollections(): void {
   $("collections-list").innerHTML = COLLECTIONS.map(c => {
-    const n = PRODUCTS.filter(p => p.coll === c.key).length;
+    const n = site.products.filter(p => p.coll === c.key).length;
     return `<button class="coll" data-coll="${c.key}" aria-pressed="${state.coll === c.key}">
       <span class="art">${icon(c.key)}</span>
       <span class="txt"><b>${c.en.replace(" & ", "<br>&amp; ")}</b><small>${c.jp} ・ ${n}点</small></span></button>`;
@@ -72,7 +73,7 @@ function renderCollections(): void {
 }
 
 function filtered(): Product[] {
-  return PRODUCTS
+  return site.products
     .filter(p => (state.genre === "all" || p.genres.includes(state.genre)) && (!state.coll || p.coll === state.coll))
     .sort(SORTERS[state.sort]);
 }
@@ -119,15 +120,15 @@ function productCard(p: Product): string {
         <p>${esc(p.desc)}</p>
         <div class="stars">${stars(p.rating)} <span>${p.rating.toFixed(1)}(${p.reviews.toLocaleString("ja-JP")}件)</span></div>
         <details class="breakdown">
-          <summary>スコア内訳 <b>${p.score}</b>/${MAX_SCORE}</summary>
-          <ul>${CRITERIA.map(c => {
+          <summary>スコア内訳 <b>${p.score}</b>/${maxScore()}</summary>
+          <ul>${site.criteria.map(c => {
             const v = p.scores[c.key];
             return `<li><a href="#crit-${c.key}">${esc(c.label)}</a><span class="track"><span class="fill" style="width:${(v / c.max) * 100}%"></span></span><span class="n">${v}<small>/${c.max}</small></span><span class="why">${esc(p.reasons[c.key])}</span></li>`;
           }).join("")}</ul>
           <a class="rubric-link" href="#criteria">採点基準を見る →</a>
         </details>
         <div class="foot">
-          <span class="price">${yen(p.price)}<small>税込・参考</small></span>
+          <span class="price">${yen(p.price)}<small>税込・参考${p.checkedAt ? `<br>${shortDate(p.checkedAt)}時点` : ""}</small></span>
           <a class="room-btn" ${linkAttrs(p)}>楽天で見る</a>
         </div>
       </div>
@@ -135,7 +136,7 @@ function productCard(p: Product): string {
 }
 
 function renderRanking(): void {
-  const ranked = PRODUCTS.filter((p): p is Product & { rank: number } => p.rank != null)
+  const ranked = site.products.filter((p): p is Product & { rank: number } => p.rank != null)
     .sort((a, b) => a.rank - b.rank);
   $("ranking-list").innerHTML = ranked.map(p => `
     <div class="rank-row">
@@ -143,11 +144,13 @@ function renderRanking(): void {
       <div class="mini${isImageUrl(p.image) ? " has-img" : ""}">${thumbArt(p)}</div>
       <div><h3>${esc(p.name)}</h3><p>${yen(p.price)} ・ ${stars(p.rating)} ${p.rating.toFixed(1)} ・ スコア ${p.score}</p></div>
       <a class="room-btn" ${linkAttrs(p)}>楽天で見る</a>
-    </div>`).join("");
+    </div>`).join("") || `<div class="empty">ランキングを集計中です。</div>`;
+  $("ranking-note").textContent = site.rankingBasis === "clicks"
+    ? "先月の「楽天で見る」のクリック数をもとに、毎月更新します。"
+    : "クリック数が集まるまでは、編集部のおすすめ順で表示しています。毎月、前月のクリック数をもとに更新します。";
 }
 
 const articleHref = (a: Article): string => `#/article/${a.slug}`;
-const formatDate = (iso: string): string => iso.replace(/^(\d{4})-(\d{2})-(\d{2})$/, (_, y: string, m: string, d: string) => `${y}年${Number(m)}月${Number(d)}日`);
 /** 日本語は約500字/分で計算 */
 const readMinutes = (a: Article): number => {
   const chars = [a.lead, ...a.sections.flatMap(s => [s.heading, ...s.body, ...(s.points ?? []), s.tip ?? ""])].join("").length;
@@ -155,7 +158,7 @@ const readMinutes = (a: Article): number => {
 };
 
 function renderArticles(): void {
-  $("articles").innerHTML = ARTICLES.map(a => `
+  $("articles").innerHTML = site.articles.map(a => `
     <article class="article">
       <span class="kind">${esc(a.kind)}</span>
       <h3>${esc(a.title)}</h3>
@@ -166,24 +169,27 @@ function renderArticles(): void {
 
 function renderArticleView(a: Article): void {
   const related = a.related
-    .map(id => PRODUCTS.find(p => p.id === id))
+    .map(id => site.products.find(p => p.id === id))
     .filter((p): p is Product => p != null);
-  const others = ARTICLES.filter(o => o.slug !== a.slug);
+  const others = site.articles.filter(o => o.slug !== a.slug);
+  const isCommunity = a.author != null;
+  const isPreview = a.status != null && a.status !== "published";
 
   $("article-view").innerHTML = `
+    ${isPreview ? `<div class="preview-bar">プレビュー表示です(まだ公開されていません)</div>` : ""}
     <div class="post-head">
       <div class="wrap post-narrow">
-        <nav class="crumbs" aria-label="パンくず"><a href="#top">ホーム</a><span aria-hidden="true">/</span><a href="#guide">読みもの</a></nav>
-        <span class="kind">${esc(a.kind)}</span>
+        <nav class="crumbs" aria-label="パンくず"><a href="#top">ホーム</a><span aria-hidden="true">/</span>${isCommunity ? `<a href="#/community">集まる</a>` : `<a href="#guide">読みもの</a>`}</nav>
+        <span class="kind">${esc(a.kind)}${isCommunity ? " ・ 寄稿" : ""}</span>
         <h1>${esc(a.title)}</h1>
-        <div class="post-meta"><time datetime="${a.date}">${formatDate(a.date)}</time><span>約${readMinutes(a)}分で読めます</span><span class="pr-mini">PR</span></div>
+        <div class="post-meta">${isCommunity ? `<span class="author">${esc(a.author)}</span>` : ""}<time datetime="${esc(a.date)}">${formatDate(a.date)}</time><span>約${readMinutes(a)}分で読めます</span><span class="pr-mini">PR</span></div>
       </div>
     </div>
     <div class="wrap post-narrow post-body">
       <p class="post-lead">${esc(a.lead)}</p>
       <nav class="toc" aria-label="目次">
         <b>目次</b>
-        <ol>${a.sections.map((s, i) => `<li><a href="#/article/${a.slug}/s${i + 1}">${esc(s.heading)}</a></li>`).join("")}</ol>
+        <ol>${a.sections.map((s, i) => `<li><a href="#/article/${esc(a.slug)}/s${i + 1}">${esc(s.heading)}</a></li>`).join("")}</ol>
       </nav>
       ${a.sections.map((s, i) => `
         <section class="post-sec" id="s${i + 1}">
@@ -213,51 +219,117 @@ function renderArticleView(a: Article): void {
     </section>`;
 }
 
-/* ---------- router: #/article/<slug>[/<section>] は記事ページ、それ以外はトップ ---------- */
+/* ---------- router ----------
+   #/article/<slug>[/<section>]  記事ページ(data.ts の記事、なければ DB の寄稿記事)
+   #/community… #/terms/…        集まる(community.ts)
+   それ以外                       トップ                                              */
 const SITE_TITLE = document.title;
+type View = "home" | "article" | "app";
+let routeSeq = 0;
 
-function route(): void {
-  const m = location.hash.match(/^#\/article\/([\w-]+)(?:\/([\w-]+))?$/);
-  const article = m ? ARTICLES.find(a => a.slug === m[1]) : undefined;
-  const home = $("home");
-  const view = $("article-view");
+function show(view: View): View {
+  const before: View = !$("article-view").hidden ? "article" : !$("app-view").hidden ? "app" : "home";
+  $("home").hidden = view !== "home";
+  $("article-view").hidden = view !== "article";
+  $("app-view").hidden = view !== "app";
+  return before;
+}
 
-  if (article) {
-    const sectionId = m?.[2];
-    if (view.dataset.slug !== article.slug) {
+async function route(): Promise<void> {
+  const seq = ++routeSeq;
+  const hash = location.hash;
+
+  if (isAppRoute(hash)) {
+    const el = $("app-view");
+    show("app");
+    window.scrollTo(0, 0);
+    const title = await renderApp(hash, el);
+    if (seq === routeSeq) document.title = `${title} | ${SITE_TITLE}`;
+    return;
+  }
+
+  const m = hash.match(/^#\/article\/([\w-]+)(?:\/([\w-]+))?$/);
+  if (m) {
+    const view = $("article-view");
+    const slug = m[1]!;
+    if (view.dataset.slug !== slug) {
+      const article = site.articles.find(a => a.slug === slug) ?? (await fetchArticleBySlug(slug));
+      if (seq !== routeSeq) return; // 読み込み中に別のページへ移った
+      if (!article) {
+        view.innerHTML = `<div class="wrap app-body"><div class="empty">記事が見つかりませんでした。<a href="#guide">読みもの一覧へ</a></div></div>`;
+        delete view.dataset.slug;
+        document.title = `記事が見つかりません | ${SITE_TITLE}`;
+        show("article");
+        return;
+      }
       renderArticleView(article);
-      view.dataset.slug = article.slug;
+      view.dataset.slug = slug;
       document.title = `${article.title} | ${SITE_TITLE}`;
+      if (article.author != null && article.status === "published") rememberArticle(slug);
     }
-    home.hidden = true;
-    view.hidden = false;
-    const target = sectionId ? document.getElementById(sectionId) : null;
+    show("article");
+    const target = m[2] ? document.getElementById(m[2]) : null;
     if (target) target.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth" });
     else window.scrollTo(0, 0);
     return;
   }
 
-  const wasArticle = !view.hidden;
-  view.hidden = true;
-  home.hidden = false;
-  delete view.dataset.slug;
+  const before = show("home");
+  delete $("article-view").dataset.slug;
   document.title = SITE_TITLE;
   // トップに戻ったときは、非表示中に失敗したアンカーへのスクロールをやり直す
-  if (wasArticle) {
-    const id = location.hash.slice(1);
+  if (before !== "home") {
+    const id = hash.slice(1);
     const target = id && id !== "top" ? document.getElementById(id) : null;
     if (target) target.scrollIntoView();
     else window.scrollTo(0, 0);
   }
 }
 
-function renderBars(): void {
-  const max = Math.max(...CRITERIA.map(c => c.max));
-  $("bars").innerHTML = CRITERIA.map(c => `
-    <div class="bar"><span>${esc(c.label)}</span><span class="track"><span class="fill" style="display:block;width:${(c.max / max) * 100}%"></span></span><span class="n">${c.max}点</span></div>`).join("")
-    + `<div class="total"><span>満点 ${MAX_SCORE}点 のうち</span><span><b>${PASS_SCORE}点以上</b> で掲載</span></div>`;
+/* ---------- クリック計測(寄稿者への収益分配用) ----------
+   記事ページ内のクリック → direct
+   寄稿記事を読んでから一定時間内の、別ページでのクリック → assisted
+   閲覧者を特定する情報は送らない。最後に読んだ寄稿記事だけをこのタブに一時保存する */
+const LAST_ARTICLE_KEY = "bg:last-article";
 
-  $("rubric").innerHTML = CRITERIA.map((c, i) => `
+function rememberArticle(slug: string): void {
+  sessionStorage.setItem(LAST_ARTICLE_KEY, JSON.stringify({ slug, at: Date.now() }));
+}
+
+function recentArticle(): string | null {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(LAST_ARTICLE_KEY) ?? "null") as { slug: string; at: number } | null;
+    return v && Date.now() - v.at <= TERMS.assistedWindowMin * 60_000 ? v.slug : null;
+  } catch {
+    return null;
+  }
+}
+
+function onAffiliateClick(e: Event): void {
+  const a = (e.target as HTMLElement).closest<HTMLAnchorElement>("a.room-btn[data-code]");
+  if (!a) return;
+  const inArticle = a.closest("#article-view");
+  const placement: Placement = inArticle ? "article" : a.closest("#ranking-list") ? "ranking" : "card";
+  let slug: string | null = null;
+  let attribution: Attribution = "none";
+  if (inArticle) {
+    slug = $("article-view").dataset.slug ?? null;
+    attribution = "direct";
+  } else {
+    slug = recentArticle();
+    if (slug) attribution = "assisted";
+  }
+  // 運営の記事でも記録はする(分配の対象外かどうかは DB が判定する)
+  recordClick(a.dataset.code!, placement, slug, attribution);
+}
+
+function renderBars(): void {
+  const max = Math.max(...site.criteria.map(c => c.max));
+  $("bars").innerHTML = site.criteria.map(c => `
+    <div class="bar"><span>${esc(c.label)}</span><span class="track"><span class="fill" style="display:block;width:${(c.max / max) * 100}%"></span></span><span class="n">${c.max}点</span></div>`).join("")
+    + `<div class="total"><span>満点 ${maxScore()}点 のうち</span><span><b>${site.passScore}点以上</b> で掲載</span></div>`;
+
+  $("rubric").innerHTML = site.criteria.map((c, i) => `
     <section class="rubric-item" id="crit-${c.key}">
       <div class="rubric-head"><span class="no">${String(i + 1).padStart(2, "0")}</span><h4>${esc(c.label)}</h4><span class="max">${c.max}<small>点</small></span></div>
       <p>${esc(c.desc)}</p>
@@ -266,7 +338,7 @@ function renderBars(): void {
 }
 
 function renderSns(): void {
-  $("sns").innerHTML = SNS.map(s =>
+  $("sns").innerHTML = site.sns.map(s =>
     `<a href="${esc(s.url)}" target="_blank" rel="noopener"><b>${esc(s.name)}</b><span class="handle">${esc(s.handle)}</span><small>${esc(s.note)}</small></a>`
   ).join("");
 }
@@ -303,7 +375,8 @@ function bindEvents(): void {
     sync();
   });
 
-  window.addEventListener("hashchange", route);
+  window.addEventListener("hashchange", () => void route());
+  document.addEventListener("click", onAffiliateClick);
   // error はバブリングしないのでキャプチャで拾う
   document.addEventListener("error", onImageError, true);
 
@@ -314,19 +387,29 @@ function bindEvents(): void {
 }
 
 /* ---------- init ---------- */
-if (SCORE_ISSUES.length) {
-  const errors = SCORE_ISSUES.filter(i => i.kind === "error").length;
-  console[errors ? "warn" : "info"](`[スコア] エラー ${errors}件 / 基準未満で非掲載 ${SCORE_ISSUES.length - errors}件`);
-  console.table(SCORE_ISSUES);
+function renderAll(): void {
+  renderGenreChips();
+  renderRacecard();
+  renderCollections();
+  renderGrid();
+  renderRanking();
+  renderArticles();
+  renderBars();
+  renderSns();
 }
 
-renderGenreChips();
-renderRacecard();
-renderCollections();
-renderGrid();
-renderRanking();
-renderArticles();
-renderBars();
-renderSns();
-bindEvents();
-route();
+async function init(): Promise<void> {
+  bindEvents();
+  initCommunity(() => { delete $("article-view").dataset.slug; void route(); });
+  // DB から読む間は、一覧に「読み込み中」を出す(DB につながらなければ data.ts の内容で表示)
+  $("grid").innerHTML = `<div class="empty">読み込み中…</div>`;
+  await loadSite();
+  if (site.source === "static" && SCORE_ISSUES.length) {
+    const errors = SCORE_ISSUES.filter(i => i.kind === "error").length;
+    console[errors ? "warn" : "info"](`[スコア] エラー ${errors}件 / 基準未満で非掲載 ${SCORE_ISSUES.length - errors}件`);
+  }
+  renderAll();
+  await route();
+}
+
+void init();
