@@ -59,6 +59,12 @@ try {
     }
   }
   console.log(applied ? `✔ ${applied}件のマイグレーションを適用しました` : "✔ 未適用のマイグレーションはありません");
+  if (applied) {
+    // Data API(PostgREST)にテーブル・関数の変更を知らせる。各ファイルに書き忘れても反映されるよう、ここで必ず送る
+    // (それでも「schema cache」のエラーが出るときは Neon Console の Data API で「Refresh schema cache」を押す)
+    await client.query("notify pgrst, 'reload schema'");
+    console.log("  Data API にスキーマの再読み込みを通知しました");
+  }
 
   if (args.has("--seed")) {
     const { rows } = await client.query<{ n: number }>("select count(*)::int as n from products");
