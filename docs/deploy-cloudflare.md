@@ -53,3 +53,28 @@ GitHub の `main` ブランチに push するたびに、Cloudflare が自動で
 - 応答ヘッダーは [public/_headers](../public/_headers)。`/admin/*` には検索エンジン除けの `X-Robots-Tag` を付けている
 - 画面は `#/…` のハッシュで切り替えるので、SPA 用の `_redirects` は不要
 - 独自ドメインは Pages プロジェクトの **Custom domains** から追加する。追加したら Neon Auth にも登録する
+
+## 4. 管理画面(/admin/)を Cloudflare Access で守る
+
+管理画面のページと、管理画面だけの JS(`/admin/assets/`)を、許可したメールアドレスの人にしか見せないようにする。
+データそのものは今までどおり DB 側の権限(RLS)と管理者のログインで守る。Access はその手前に足す壁。
+
+1. Cloudflare ダッシュボード → **Zero Trust**(初回はチーム名を決めて Free プランで有効化する)
+2. **Access → Applications → Add an application → Self-hosted**
+3. 設定:
+
+| 項目 | 値 |
+|---|---|
+| Application name | `BETTER GAMING admin` |
+| Domain | `bettergaming.<サブドメイン>.workers.dev` |
+| Path | `admin` |
+| Policy | Action: **Allow** / Include: **Emails** に自分のメールアドレス |
+| ログイン方法 | One-time PIN(メールに届くコード。初期設定のまま) |
+
+4. 保存したら、シークレットウィンドウで `/admin/` を開き、Cloudflare のログイン画面が出ることを確認する。
+   サイトのトップ(`/`)は今までどおりログインなしで見られること
+
+- Domain に workers.dev を選べない場合は、Worker の設定にある「Access を有効にする」は**使わない**(Worker 全体 = 公開サイトまで守られてしまう)。
+  独自ドメインを付けて、そのドメインの `/admin` で同じ設定をする
+- 管理画面のログイン(Neon Auth の確認コード)は、Access を通ったあとに今までどおり必要
+- 管理画面だけの JS が `/admin/assets/` に出るのは [vite.config.ts](../vite.config.ts) の設定による

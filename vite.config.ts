@@ -26,6 +26,10 @@ export default defineConfig({
         main: resolve(import.meta.dirname, "index.html"),
         admin: resolve(import.meta.dirname, "admin/index.html"),
       },
+      // 管理画面だけの JS は /admin/ の下に置く(Cloudflare Access で /admin/ ごと守るため)
+      output: {
+        entryFileNames: chunk => (chunk.name === "admin" ? "admin/assets/[name]-[hash].js" : "assets/[name]-[hash].js"),
+      },
     },
   },
 });
