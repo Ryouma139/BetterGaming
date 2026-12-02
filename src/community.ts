@@ -154,6 +154,7 @@ function renderLogin(el: HTMLElement, message = ""): string {
   <div class="wrap app-body app-narrow">
     ${message ? notice(esc(message)) : ""}
     <div id="login-box"></div>
+    <p class="fine">メールアドレスはログインと寄稿のご連絡にだけ使います。詳しくは<a href="#/privacy">プライバシーポリシー</a>をご覧ください。</p>
   </div>`;
   mountOtpLogin(el.querySelector<HTMLElement>("#login-box")!, goAfterLogin);
   return "ログイン";

@@ -5,6 +5,7 @@ import "./style.css";
 import { initCommunity, isAppRoute, renderApp } from "./community";
 import { creatorRankingHtml, creatorRankingNote } from "./creator-rank";
 import { renderLeague } from "./league";
+import { isLegalRoute, renderLegal } from "./legal";
 import { COLLECTIONS, GATE_COLORS } from "./data";
 import { fetchArticleBySlug, recordClick, type Attribution, type Placement } from "./db";
 import { icon } from "./icons";
@@ -241,6 +242,7 @@ function renderArticleView(a: Article): void {
    #/criteria[/<項目>]            選定基準(項目を指定するとその計算方法へ移動)
    #/follow                      フォロー(楽天ROOM・SNS)
    #/league[/YYYY-MM]            オッズリーグ(月ごとのランキング)
+   #/about #/privacy #/contact   運営者情報・プライバシーポリシー・お問い合わせ(legal.ts)
    それ以外                       トップ                                              */
 const SITE_TITLE = document.title;
 type View = "home" | "article" | "app" | "criteria" | "follow" | "league";
@@ -286,6 +288,14 @@ async function route(): Promise<void> {
       target.classList.add("is-target");
       target.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "center" });
     } else window.scrollTo(0, 0);
+    return;
+  }
+
+  // 運営者情報・プライバシーポリシー・お問い合わせ
+  if (isLegalRoute(hash)) {
+    show("app");
+    window.scrollTo(0, 0);
+    document.title = `${renderLegal(hash, $("app-view"))} | ${SITE_TITLE}`;
     return;
   }
 

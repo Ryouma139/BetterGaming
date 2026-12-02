@@ -97,7 +97,7 @@ CSV を使う仕組みはまだないため、当面は次の作業だけでよ�
 
   ```sql
   insert into revenue_months (month, confirmed_reward_yen, share_rate)
-  values ('2026-11-01', 12345, 0.5);   -- 対象月の1日 / 確定報酬(円) / 分配率
+  values ('2026-11-01', 12345, 0.4);   -- 対象月の1日 / 確定報酬(円) / 分配率(寄稿者規約と同じ 40%)
   ```
 
 ## 6. DB 設計(案)

@@ -98,6 +98,14 @@
 
 読: site_settings(sns)。コード: [main.ts](../src/main.ts) `renderSns`
 
+### 1-7. 運営者情報・プライバシーポリシー・お問い合わせ `/#/about`、`/#/privacy`、`/#/contact`
+
+| 運営者情報 | プライバシーポリシー | お問い合わせ |
+|---|---|---|
+| ![運営者情報](screens/16-about.png) | ![プライバシーポリシー](screens/17-privacy.png) | ![お問い合わせ](screens/18-contact.png) |
+
+DB は使わない。運営者名・連絡先と本文は [legal.ts](../src/legal.ts)、ルーティングは [main.ts](../src/main.ts) `route`
+
 ---
 
 ## 2. 集まる(寄稿者向け)

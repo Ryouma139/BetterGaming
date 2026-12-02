@@ -323,6 +323,9 @@ section.block { padding-block: 64px 8px; }
 .terms-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 24px; counter-reset: none; }
 .terms-list h2 { font-family: var(--font-jp-display); font-size: 18px; padding-bottom: 8px; border-bottom: 1px solid var(--line); margin-bottom: 10px; }
 .terms-list ol { margin: 0; padding-left: 1.4em; display: grid; gap: 6px; font-size: 14.5px; }
+.legal-table { width: 100%; border-collapse: collapse; font-size: 14.5px; margin-bottom: 8px; }
+.legal-table th, .legal-table td { text-align: left; vertical-align: top; padding: 14px 12px; border-bottom: 1px solid var(--line); }
+.legal-table th { width: 9em; white-space: nowrap; font-weight: 700; }
 
 /* ---------- 管理画面(/admin/) ---------- */
 .adm .topbar .wrap { flex-wrap: wrap; }
