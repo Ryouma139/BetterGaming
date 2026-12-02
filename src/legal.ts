@@ -15,7 +15,7 @@ export const OPERATOR = {
   /** 運営者名(個人の場合は氏名または屋号) TODO: 記入する */
   name: "R",
   /** お問い合わせ先のメールアドレス TODO: 記入する(個人のメールとは別のアドレスがおすすめ) */
-  email: "tryoma0227@gmail.com",
+  email: "tryoma0227@outlook.com",
   /** 所在地(任意。個人の場合は「請求があれば遅滞なく開示します」としてもよい) */
   address: "福岡県",
 } as const;
