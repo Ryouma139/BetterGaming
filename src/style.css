@@ -48,6 +48,7 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .topbar .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 10px; }
 .logo { display: flex; align-items: center; gap: 10px; text-decoration: none; }
 .logo svg { width: 30px; height: 30px; flex: none; }
+.logo-mark { width: 34px; height: 34px; flex: none; display: block; }
 .logo b { font-family: var(--font-en); font-size: 19px; letter-spacing: .04em; color: var(--gold-soft); }
 .nav { display: flex; gap: 20px; font-size: 13px; }
 .nav a { text-decoration: none; color: var(--on-dark-muted); }
