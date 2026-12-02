@@ -478,12 +478,13 @@ async function renderProducts(params: URLSearchParams, seq: number): Promise<voi
         <td class="row-actions adm-pactions">${actions.map(([to, label]) => {
           const blocked = to === "published" && !p.meets_pass;
           return `<button class="btn-link${to === "rejected" || to === "archived" ? " danger" : ""}" data-pstatus="${to}" data-pid="${esc(p.id)}" data-pname="${esc(p.name)}"${blocked ? ` disabled title="掲載ライン未満のため公開できません"` : ""}>${label}</button>`;
-        }).join("")}</td>
+        }).join("")}${p.status === "rejected" ? `<button class="btn-link danger" data-pdelete="${esc(p.id)}" data-pname="${esc(p.name)}" data-particles="${p.article_count}">削除</button>` : ""}</td>
       </tr>`;
       }).join("")}</tbody></table></div>`
     : `<div class="empty">該当する商品はありません。</div>`}
     <div id="list-msg" role="status"></div>
     <p class="fine">商品の追加や、名前・説明・価格の変更(と自動採点のやり直し)は、まだ管理画面からはできません。</p>`);
+  if (listFlash) { $("list-msg").innerHTML = notice(listFlash, "ok"); listFlash = null; }
 
   const filters = $<HTMLFormElement>("filters");
   filters.addEventListener("submit", e => {
@@ -496,6 +497,18 @@ async function renderProducts(params: URLSearchParams, seq: number): Promise<voi
   filters.addEventListener("change", () => filters.requestSubmit());
 
   $("adm-main").querySelector(".app-body")!.addEventListener("click", async e => {
+    const del = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-pdelete]");
+    if (del) {
+      try {
+        const done = await deleteProduct(del.dataset.pdelete!, del.dataset.pname ?? "", Number(del.dataset.particles ?? 0), "すべての期間");
+        if (!done) return;
+        await route();
+        document.getElementById("list-msg")!.innerHTML = notice(done, "ok");
+      } catch (err) {
+        document.getElementById("list-msg")!.innerHTML = notice(esc(errorMessage(err)), "warn");
+      }
+      return;
+    }
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-pstatus]");
     if (!b || b.disabled) return;
     const to = b.dataset.pstatus as ArticleStatus;
@@ -559,6 +572,26 @@ async function changeProductStatus(id: string, name: string, to: ArticleStatus):
   return true;
 }
 
+/** 商品の一覧に移ったあとで出すメッセージ */
+let listFlash: string | null = null;
+
+/** 不採用の商品を、紐づくデータ(ジャンル・価格の履歴・採点・記事での紹介・クリック・推薦の履歴)ごと削除する */
+async function deleteProduct(id: string, name: string, articleCount: number, clicks: string): Promise<string | null> {
+  const msg = `「${name}」を削除します。元に戻せません。
+
+` +
+    `一緒に消えるもの: ジャンル・価格の履歴・採点の履歴・推薦の履歴、` +
+    `この商品を紹介している記事${articleCount}本からの紹介、クリックの記録(${clicks})。
+
+` +
+    `削除した商品は npm run db:sync でも再び追加されません。よろしいですか?`;
+  if (!confirm(msg)) return null;
+  const { data, error } = await db!.rpc("delete_rejected_product", { p_id: id });
+  if (error) throw error;
+  const r = data as { clicks: number; articles: number };
+  return `「${esc(name)}」を削除しました(紹介を外した記事 ${r.articles}本、消えたクリック ${r.clicks}回)。src/data.ts からもこの商品を消してください。`;
+}
+
 async function renderProductDetail(code: string, seq: number): Promise<void> {
   $("adm-main").innerHTML = page("商品の詳細", `<div class="empty">読み込み中…</div>`);
   const { data: pd, error } = await db!.from("admin_products").select("*").eq("code", code).maybeSingle();
@@ -601,7 +634,7 @@ async function renderProductDetail(code: string, seq: number): Promise<void> {
         <div class="fine">${esc(p.code)} ・ ${esc(collLabel(p.collection_key))} ・ ${p.genres.map(esc).join("・")}</div>
         <div class="fine">${p.price != null ? yen(Number(p.price)) : "—"} ・ ★${rating.toFixed(1)}(${Number(p.review_count ?? 0).toLocaleString("ja-JP")}件)${p.price_checked_at ? ` ・ ${formatDate(p.price_checked_at)}時点` : ""} ・ <a href="${esc(p.affiliate_url)}" target="_blank" rel="noopener sponsored">楽天の商品ページ</a></div>
         <div class="row-actions adm-pactions">${(PRODUCT_ACTIONS[p.status] ?? []).map(([to, label]) =>
-          `<button class="btn-link${to === "rejected" || to === "archived" ? " danger" : ""}" data-pstatus="${to}"${to === "published" && !p.meets_pass ? ` disabled title="掲載ライン未満のため公開できません"` : ""}>${label}</button>`).join("")}</div>
+          `<button class="btn-link${to === "rejected" || to === "archived" ? " danger" : ""}" data-pstatus="${to}"${to === "published" && !p.meets_pass ? ` disabled title="掲載ライン未満のため公開できません"` : ""}>${label}</button>`).join("")}${p.status === "rejected" ? `<button class="btn-link danger" data-pdelete>削除</button>` : ""}</div>
       </div>
     </div>
     <div id="pd-msg" role="status"></div>
@@ -661,6 +694,18 @@ async function renderProductDetail(code: string, seq: number): Promise<void> {
     </section>`);
 
   $("adm-main").querySelector(".adm-pd-head")!.addEventListener("click", async e => {
+    if ((e.target as HTMLElement).closest("[data-pdelete]")) {
+      const totalClicks = inf.reduce((n, r) => n + r.direct_clicks + r.assisted_clicks + r.self_clicks, 0);
+      try {
+        const done = await deleteProduct(p.id, p.name, endorsements.length, `記事経由 ${totalClicks}回を含むすべて`);
+        if (!done) return;
+        listFlash = done;   // 一覧に移ってから表示する(hashchange で描き直されるため)
+        location.hash = "#/products?status=rejected";
+      } catch (err) {
+        document.getElementById("pd-msg")!.innerHTML = notice(esc(errorMessage(err)), "warn");
+      }
+      return;
+    }
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-pstatus]");
     if (!b || b.disabled) return;
     const to = b.dataset.pstatus as ArticleStatus;

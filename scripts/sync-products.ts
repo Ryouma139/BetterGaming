@@ -9,6 +9,8 @@
                          点数か根拠が変わったら score_runs に新しい採点を追加して付け替え(履歴が残る)
    - 状態(採用・公開など)は管理画面の判断なので触らない
    - data.ts にない DB の商品は消さない(一覧で知らせるだけ)
+   - 管理画面で削除した商品(deleted_products)は、data.ts に残っていても追加・採点しない
+     (ほかの商品の相対評価にも入れない。一覧で知らせるだけ)
    ============================================================ */
 import { CRITERIA, PASS_SCORE } from "../src/data";
 import { scoreProducts, type ScoreIssue } from "../src/scoring";
@@ -32,6 +34,8 @@ export interface SyncResult {
   changes: SyncChange[];
   /** DB にあって data.ts にない商品のコード */
   orphans: string[];
+  /** 管理画面で削除済みなのに data.ts に残っている商品のコード(同期の対象外) */
+  deleted: string[];
   /** 採点の設定・データの誤り(これがあると何も書き込まない) */
   errors: ScoreIssue[];
 }
@@ -53,10 +57,14 @@ interface DbProduct {
 
 const sameSet = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join("\u0000") === [...b].sort().join("\u0000");
 
-export async function syncProducts(q: Query, inputs: readonly ProductInput[], opts: { dryRun: boolean }): Promise<SyncResult> {
+export async function syncProducts(q: Query, allInputs: readonly ProductInput[], opts: { dryRun: boolean }): Promise<SyncResult> {
+  const deletedCodes = new Set(((await q("select code from deleted_products")).rows as { code: string }[]).map(r => r.code));
+  const deleted = allInputs.filter(p => deletedCodes.has(p.id)).map(p => p.id);
+  const inputs = allInputs.filter(p => !deletedCodes.has(p.id));
+
   const { scored, issues } = scoreProducts(inputs);
   const errors = issues.filter(i => i.kind === "error");
-  if (errors.length) return { changes: [], orphans: [], errors };
+  if (errors.length) return { changes: [], orphans: [], deleted, errors };
 
   const dbRows = (await q(`
     select p.id, p.code, p.name, p.collection_key, p.description, p.image_url, p.affiliate_url, p.status::text as status,
@@ -144,7 +152,7 @@ export async function syncProducts(q: Query, inputs: readonly ProductInput[], op
   }
 
   const codes = new Set(scored.map(p => p.id));
-  return { changes, orphans: dbRows.filter(r => !codes.has(r.code)).map(r => r.code), errors: [] };
+  return { changes, orphans: dbRows.filter(r => !codes.has(r.code)).map(r => r.code), deleted, errors: [] };
 }
 
 /** 自動採点の結果を、承認済みの採点1回分として追加し、その商品の「現在の採点」にする */

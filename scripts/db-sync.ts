@@ -23,7 +23,7 @@ const q: Query = (sql, params) => client.query(sql, params as unknown[]);
 
 try {
   await client.query("begin");
-  const { changes, orphans, errors } = await syncProducts(q, PRODUCT_INPUTS, { dryRun });
+  const { changes, orphans, deleted, errors } = await syncProducts(q, PRODUCT_INPUTS, { dryRun });
 
   if (errors.length) {
     await client.query("rollback");
@@ -50,6 +50,7 @@ try {
       console.log("  価格・独自性は他の商品との比較で決まるため、同じコレクション・ジャンルの商品を増やすと点数が下がることがあります。");
     }
     if (orphans.length) console.log(`  data.ts にない DB の商品(削除はしていません): ${orphans.join(", ")}`);
+    if (deleted.length) console.log(`  管理画面で削除済みのため同期しなかった商品(data.ts からも消してください): ${deleted.join(", ")}`);
   }
 } catch (e) {
   await client.query("rollback").catch(() => {});

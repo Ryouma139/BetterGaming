@@ -168,8 +168,8 @@ DB は使わない。本文は [terms.ts](../src/terms.ts)、描画は [communit
 | 審査待ちの件数(メニュー) | — | articles(status = pending_review) | — | `refreshPendingCount` |
 | 承認・差し戻し・削除 | 一覧・編集から | articles | articles(update / delete) | `approve` / `reject` / `removeArticle` |
 | 記事の編集・新規 | `#/articles/<id>`、`#/articles/new` | articles、published_products、products | articles、article_products(→ endorsement_events) | `renderEditor` |
-| 商品の一覧 | `#/products` | admin_products ビュー(products, product_genres, genres, score_runs, score_items, product_snapshots, article_products, clicks, site_settings) | products(状態: 候補 → 採用 → 公開 / 不採用 / 公開停止) | `renderProducts` / `changeProductStatus` |
-| 商品の詳細 | `#/products/<code>` | admin_products、article_products(+ articles, profiles)、product_article_influence ビュー(clicks, products, articles, profiles)、endorsement_events | products(状態) | `renderProductDetail` |
+| 商品の一覧 | `#/products` | admin_products ビュー(products, product_genres, genres, score_runs, score_items, product_snapshots, article_products, clicks, site_settings) | products(状態: 候補 → 採用 → 公開 / 不採用 / 公開停止)。不採用の削除は `delete_rejected_product()`(→ products と紐づく全テーブル、deleted_products) | `renderProducts` / `changeProductStatus` / `deleteProduct` |
+| 商品の詳細 | `#/products/<code>` | admin_products、article_products(+ articles, profiles)、product_article_influence ビュー(clicks, products, articles, profiles)、endorsement_events | products(状態)、不採用の削除(`delete_rejected_product()`) | `renderProductDetail` / `deleteProduct` |
 | 寄稿者 | `#/creators` | creator_stats ビュー(profiles, articles, article_products, clicks, author_monthly_earnings)、article_products(+ products, articles)、author_monthly_earnings | — | `renderCreators` |
 
 ---
@@ -205,3 +205,4 @@ DB は使わない。本文は [terms.ts](../src/terms.ts)、描画は [communit
 | revenue_months | 分配額(author_monthly_earnings 経由) | 手入力 |
 | admins | `is_admin()`(管理画面、自分の記事) | 手入力 |
 | payouts | — | — |
+| deleted_products | db:sync(削除済みの商品を飛ばす) | 管理: 不採用の商品の削除(`delete_rejected_product()`) |
